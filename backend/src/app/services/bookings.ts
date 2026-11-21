@@ -41,6 +41,7 @@ import {
   todayKey,
   weekdayOf,
   addWorkingMinutes,
+  dayLabel,
 } from '../time';
 import {
   AddressIn,
@@ -69,6 +70,7 @@ import {
 } from './common';
 import { loadDay, planSettings } from './day';
 import { alertAdmins, alertWorker } from '../notify';
+import { invoiceUrl } from '../invoice/invoice';
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 
@@ -578,7 +580,7 @@ export const bookingView = async (j: IJob, s: IAppSettings, svcCache = new Map<s
       method: j.paymentMode === 'cash' ? 'cash' : j.paymentMode === 'upi_online' ? 'upi' : null,
       paidAt: j.paymentStatus === 'received' ? isoIst(j.completedAt ?? null) : null,
     },
-    invoice: a.invoice ?? null,
+    invoice: a.invoice ? { number: a.invoice.number, url: invoiceUrl(a.ref) } : null,
     canCancel: changeable,
     canChangeTime: changeable,
     cancelPolicy: isUpcoming(state)
@@ -870,7 +872,7 @@ export const acceptOffer = async (phone: string, ref: string) => {
     a.openRequest = null;
     setState(j, 'confirmed', 'New time accepted');
     await saveJob(j);
-    await queueMessage(phone, 'booking_confirmed', `Confirmed: ${day} ${clockLabel(start)} (${a.ref})`, j._id);
+    await queueMessage(phone, 'booking_confirmed', [a.ref, dayLabel(day), clockLabel(start), a.bill.total], j._id);
     alertAdmins({ type: 'APP_OFFER_ANSWER', ref: a.ref, message: `Customer took the offered time for ${a.ref}` });
     return bookingView(j, s);
   });
@@ -948,7 +950,7 @@ export const rejectChange = async (phone: string, ref: string, changeId: string)
 export const invoice = async (phone: string, ref: string) => {
   const j = await ownJob(phone, ref);
   if (!j.app!.invoice) throw new ApiError(ApiCode.notFound, 'The bill is ready after the service.');
-  return j.app!.invoice;
+  return { number: j.app!.invoice.number, url: invoiceUrl(ref) };
 };
 
 // ── Plans ─────────────────────────────────────────────────────────────────────

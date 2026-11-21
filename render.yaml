@@ -26,3 +26,7 @@ services:
       # Public address of this server, used in invoice links sent to customers.
       - key: PUBLIC_BASE_URL
         sync: false
+      # Signs the GST invoice links sent on WhatsApp. Set once and never change
+      # it, or invoice links already sent stop opening.
+      - key: INVOICE_LINK_SECRET
+        sync: false

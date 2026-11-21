@@ -70,6 +70,15 @@ export const isoIst = (d: Date | null | undefined): string | null => {
   );
 };
 
+/** '2026-11-22' → 'Sun, 22 Nov' (customer messages). */
+export const dayLabel = (key: string): string => {
+  const [y, m, d] = key.split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1, d));
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${days[x.getUTCDay()]}, ${d} ${months[m - 1]}`;
+};
+
 /** 570 → '09:30'. */
 export const hhmm = (minute: number): string => `${two(Math.floor(minute / 60))}:${two(minute % 60)}`;
 

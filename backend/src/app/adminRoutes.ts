@@ -13,6 +13,13 @@ import { bookingIn } from './routes';
 import { availability } from './services/bookings';
 import * as admin from './services/admin';
 import * as cat from './services/adminCatalog';
+import { invoicePdfFor } from './services/invoices';
+import mongoose from 'mongoose';
+import Job from '../models/Job';
+import WhatsAppSetting from '../models/WhatsAppSetting';
+import { AppMessage } from './models/customer';
+import { retryMessage } from './whatsapp/sender';
+import { TEMPLATES, TemplateKey } from './whatsapp/templates';
 
 type Handler = (req: AuthRequest) => Promise<unknown>;
 
@@ -65,6 +72,19 @@ export const appAdminRouter = (): Router => {
     run(async (req) => ({ bookings: await admin.bookingsOn(str(req.query.date) || todayKey()) }))
   );
   r.get('/bookings/:ref', run(async (req) => ({ booking: await admin.bookingForAdmin(req.params.ref) })));
+  r.get('/bookings/:ref/invoice.pdf', (req: Request, res: Response, next: NextFunction) => {
+    invoicePdfFor(req.params.ref)
+      .then((inv) => {
+        if (!inv) {
+          res.status(404).json({ message: 'No invoice yet: the booking is not completed.' });
+          return;
+        }
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="CleanCruisers-${inv.number.replace(/[^A-Za-z0-9-]/g, '-')}.pdf"`);
+        res.send(inv.pdf);
+      })
+      .catch(next);
+  });
   r.get('/bookings/:ref/workers', run(async (req) => ({ workers: await admin.workerOptions(req.params.ref) })));
   r.get('/bookings/:ref/free-slots', run(async (req) => ({ slots: await admin.nextFreeSlots(req.params.ref, 3) })));
 
@@ -206,6 +226,50 @@ export const appAdminRouter = (): Router => {
         return { ok: true };
       },
       (req) => ({ action: 'APP_GOODWILL_CREDIT', summary: `Gave ₹${Number(req.body?.amount)} goodwill credit` })
+    )
+  );
+
+  // ── WhatsApp messages to customers ──────────────────────────────────────────
+  r.get(
+    '/messages',
+    run(async (req) => {
+      const status = str(req.query.status);
+      const list = await AppMessage.find(['queued', 'sending', 'sent', 'failed'].includes(status) ? { status } : {})
+        .sort({ _id: -1 })
+        .limit(200)
+        .lean();
+      const jobs = await Job.find({ _id: { $in: list.map((m) => m.jobId).filter(Boolean) } }).select('app.ref').lean();
+      const refOf = new Map(jobs.map((j) => [String(j._id), j.app?.ref ?? '']));
+      const s = await WhatsAppSetting.findOne({ settingId: 'global' }).select('useMockApi').lean();
+      return {
+        testMode: s?.useMockApi ?? true,
+        messages: list.map((m) => ({
+          id: String(m._id),
+          phone: m.phone,
+          template: m.template,
+          about: TEMPLATES[m.template as TemplateKey]?.about ?? m.template,
+          text: m.text,
+          ref: m.jobId ? refOf.get(String(m.jobId)) ?? null : null,
+          status: m.status,
+          mock: m.mock,
+          attempts: m.attempts,
+          error: m.error ?? '',
+          at: (m as unknown as { createdAt: Date }).createdAt,
+          sentAt: m.sentAt ?? null,
+        })),
+      };
+    })
+  );
+  r.post(
+    '/messages/:id/retry',
+    run(
+      async (req) => {
+        if (!mongoose.isValidObjectId(req.params.id)) throw new AdminError('Message not found');
+        await retryMessage(req.params.id);
+        const m = await AppMessage.findById(req.params.id).lean();
+        return { status: m?.status, error: m?.error ?? '' };
+      },
+      () => ({ action: 'APP_MESSAGE_RETRIED', summary: 'Sent a failed WhatsApp message again' })
     )
   );
 

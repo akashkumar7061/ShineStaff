@@ -194,6 +194,7 @@ export interface IPlanSubscription extends Document {
   endsOn?: string | null;
   paid: boolean;
   cancelled: boolean;
+  endingRemindedOn?: string | null; // the endsOn the 3-day reminder was sent for
 }
 
 const PlanSubscriptionSchema = new Schema<IPlanSubscription>(
@@ -212,6 +213,7 @@ const PlanSubscriptionSchema = new Schema<IPlanSubscription>(
     endsOn: { type: String, default: null },
     paid: { type: Boolean, default: false },
     cancelled: { type: Boolean, default: false },
+    endingRemindedOn: { type: String, default: null },
   },
   stamps
 );
@@ -261,11 +263,18 @@ export const DayLock = mongoose.model<IDayLock>('AppDayLock', DayLockSchema);
 // rules queue them here; the sender (S5) delivers them with approved templates.
 
 export interface IAppMessage extends Document {
-  phone: string;
-  template: string;
-  text: string;
+  phone: string; // 10 digits
+  template: string; // key in ../whatsapp/templates.ts
+  params: string[];
+  text: string; // what the message says (for the admin list and test mode)
   jobId?: Types.ObjectId;
-  status: 'queued' | 'sent' | 'failed';
+  status: 'queued' | 'sending' | 'sent' | 'failed';
+  attempts: number;
+  nextTryAt?: Date | null;
+  sentAt?: Date | null;
+  /** Sent in WhatsApp test mode: logged, not really delivered. */
+  mock: boolean;
+  providerId?: string;
   error?: string;
 }
 
@@ -273,12 +282,18 @@ const AppMessageSchema = new Schema<IAppMessage>(
   {
     phone: { type: String, required: true },
     template: { type: String, required: true },
+    params: { type: [String], default: [] },
     text: { type: String, required: true },
     jobId: { type: Schema.Types.ObjectId, ref: 'Job' },
-    status: { type: String, enum: ['queued', 'sent', 'failed'], default: 'queued', index: true },
+    status: { type: String, enum: ['queued', 'sending', 'sent', 'failed'], default: 'queued', index: true },
+    attempts: { type: Number, default: 0 },
+    nextTryAt: { type: Date, default: null },
+    sentAt: { type: Date, default: null },
+    mock: { type: Boolean, default: false },
+    providerId: { type: String },
     error: { type: String },
   },
-  stamps
+  { timestamps: true } // real time: the sender retries on the real clock
 );
 
 export const AppMessage = mongoose.model<IAppMessage>('AppMessage', AppMessageSchema);

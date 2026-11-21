@@ -10,6 +10,8 @@ import { isDateKey, parseHhmm } from './time';
 import { AddressIn } from './services/common';
 import * as bookings from './services/bookings';
 import * as profile from './services/profile';
+import { verifyInvoiceSig } from './invoice/invoice';
+import { invoicePdfFor } from './services/invoices';
 
 type Handler = (req: AppRequest, res: Response) => Promise<unknown>;
 
@@ -165,6 +167,27 @@ export const appRouter = (): Router => {
       })
     )
   );
+
+  // The GST invoice PDF: opened from WhatsApp and the app without a login;
+  // the link's signature makes it unguessable.
+  r.get('/invoices/:ref.pdf', (req: Request, res: Response, next: NextFunction) => {
+    if (!verifyInvoiceSig(req.params.ref, req.query.sig)) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.', details: {} } });
+      return;
+    }
+    invoicePdfFor(req.params.ref)
+      .then((inv) => {
+        if (!inv) {
+          res.status(404).json({ error: { code: 'NOT_FOUND', message: 'The bill is ready after the service.', details: {} } });
+          return;
+        }
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="CleanCruisers-${inv.number.replace(/[^A-Za-z0-9-]/g, '-')}.pdf"`);
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.send(inv.pdf);
+      })
+      .catch(next);
+  });
 
   r.use(requireCustomer as never);
 

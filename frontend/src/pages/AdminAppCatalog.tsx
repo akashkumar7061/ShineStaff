@@ -7,7 +7,7 @@ import api from '../utils/api';
 import { Tags, Save, Plus, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 const CARS = ['hatchback', 'sedan', 'suv', 'luxury'] as const;
-type Tab = 'services' | 'plans' | 'coupons' | 'rules' | 'days' | 'goodwill';
+type Tab = 'services' | 'plans' | 'coupons' | 'rules' | 'days' | 'goodwill' | 'messages';
 
 const errMsg = (e: any) => e?.response?.data?.message || 'Something went wrong. Please try again.';
 const input = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs';
@@ -502,6 +502,121 @@ const Goodwill: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
   );
 };
 
+// ── WhatsApp messages ─────────────────────────────────────────────────────────
+
+const STATUS_STYLE: Record<string, string> = {
+  sent: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  failed: 'bg-rose-500/15 text-rose-600',
+  queued: 'bg-slate-500/15 text-slate-500',
+  sending: 'bg-blue-500/15 text-blue-600',
+};
+
+const Messages: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
+  const [data, setData] = useState<{ testMode: boolean; messages: any[] } | null>(null);
+  const [filter, setFilter] = useState('');
+  const load = () =>
+    api
+      .get(`/app-admin/messages${filter ? `?status=${filter}` : ''}`)
+      .then((r) => setData(r.data))
+      .catch(n.fail);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [filter]);
+
+  const retry = async (id: string) => {
+    try {
+      const r = await api.post(`/app-admin/messages/${id}/retry`);
+      if (r.data.status === 'sent') n.ok('Message sent.');
+      else n.fail({ response: { data: { message: r.data.error || 'Still failing.' } } });
+      load();
+    } catch (e) {
+      n.fail(e);
+    }
+  };
+
+  if (!data) return <div className="animate-shimmer h-40 rounded-2xl" />;
+  return (
+    <div className="space-y-4">
+      {data.testMode && (
+        <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-700 dark:text-amber-300">
+          WhatsApp is in test mode: messages are logged here but not delivered. To send them for real, add the CleanCruisers
+          number and token in WhatsApp & Engagement settings, turn test mode off, and get the templates approved by Meta
+          (docs/WHATSAPP_TEMPLATES.md).
+        </div>
+      )}
+      <div className="flex gap-1 text-xs">
+        {[
+          ['', 'All'],
+          ['failed', 'Failed'],
+          ['queued', 'Waiting'],
+          ['sent', 'Sent'],
+        ].map(([k, l]) => (
+          <button
+            key={k}
+            onClick={() => setFilter(k)}
+            className={`rounded-full px-3 py-1 font-semibold ${filter === k ? 'bg-secondary text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="glass-card overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead>
+            <tr className="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800">
+              <th className="px-4 py-3">When</th>
+              <th>To</th>
+              <th>Message</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {data.messages.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                  No messages yet.
+                </td>
+              </tr>
+            )}
+            {data.messages.map((m) => (
+              <tr key={m.id} className="align-top">
+                <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">
+                  {new Date(m.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                </td>
+                <td className="whitespace-nowrap pr-3">
+                  {m.phone}
+                  {m.ref && <div className="font-mono text-[10px] text-slate-400">{m.ref}</div>}
+                </td>
+                <td className="pr-3 py-2.5 max-w-md">
+                  <div className="font-semibold text-slate-700 dark:text-slate-200">{m.about}</div>
+                  <div className="text-slate-500">{m.text}</div>
+                  {m.error && <div className="mt-1 text-rose-600">{m.error}</div>}
+                </td>
+                <td className="whitespace-nowrap pr-3">
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLE[m.status] ?? ''}`}>
+                    {m.status === 'sent' && m.mock ? 'test mode' : m.status}
+                  </span>
+                  {m.attempts > 1 && <div className="text-[10px] text-slate-400 mt-1">{m.attempts} tries</div>}
+                </td>
+                <td className="pr-4 text-right">
+                  {m.status === 'failed' && (
+                    <button onClick={() => retry(m.id)} className="font-bold text-secondary">
+                      Send again
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 const TABS: Array<[Tab, string]> = [
@@ -511,6 +626,7 @@ const TABS: Array<[Tab, string]> = [
   ['rules', 'App rules'],
   ['days', 'Closed days'],
   ['goodwill', 'Goodwill credit'],
+  ['messages', 'WhatsApp messages'],
 ];
 
 const AdminAppCatalog: React.FC = () => {
@@ -550,6 +666,7 @@ const AdminAppCatalog: React.FC = () => {
       {tab === 'rules' && <Rules n={n} />}
       {tab === 'days' && <Days n={n} />}
       {tab === 'goodwill' && <Goodwill n={n} />}
+      {tab === 'messages' && <Messages n={n} />}
     </div>
   );
 };

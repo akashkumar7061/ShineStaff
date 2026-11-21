@@ -18,6 +18,7 @@ import {
 } from '../models/customer';
 import { ApiCode, ApiError } from '../errors';
 import { addDays, ist, isoIst, now, todayKey } from '../time';
+import { renderTemplate, TemplateKey } from '../whatsapp/templates';
 
 export type JobDoc = HydratedDocument<IJob>;
 
@@ -322,8 +323,15 @@ export const walletEntryView = (e: HydratedDocument<ICreditEntry>) => ({
 
 // ── WhatsApp queue ────────────────────────────────────────────────────────────
 
-export const queueMessage = async (phone: string, template: string, text: string, jobId?: Types.ObjectId): Promise<void> => {
-  await AppMessage.create({ phone, template, text, jobId });
+/** Queues a WhatsApp template message; the sender (../whatsapp/sender.ts) delivers it. */
+export const queueMessage = async (
+  phone: string,
+  template: TemplateKey,
+  params: Array<string | number>,
+  jobId?: Types.ObjectId
+): Promise<void> => {
+  const p = params.map(String);
+  await AppMessage.create({ phone, template, params: p, text: renderTemplate(template, p), jobId });
 };
 
 export { ist };

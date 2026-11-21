@@ -17,6 +17,8 @@ import { appAdminRouter } from './app/adminRoutes';
 import { appWorkerRouter } from './app/workerRoutes';
 import { checkAppAuth } from './app/auth';
 import { setAdminAlertSender, setWorkerAlertSender } from './app/notify';
+import { processMessageQueue } from './app/whatsapp/sender';
+import { queueAdminWhatsApp, queuePlanEndingReminders } from './app/whatsapp/reminders';
 import { sendPushToAdmins, sendPushNotification } from './utils/push';
 
 // Configurations
@@ -71,6 +73,7 @@ setAdminAlertSender(async (a) => {
   const admins = await User.find({ role: 'admin' }).select('_id').lean();
   for (const ad of admins) io.to(String(ad._id)).emit('adminNotification', { type: a.type, message: a.message, ref: a.ref });
   await sendPushToAdmins('CleanCruisers app', a.message, '/admin/app-inbox');
+  await queueAdminWhatsApp(a);
 });
 setWorkerAlertSender(async (workerId, message, jobId) => {
   io.to(workerId).emit('notification', { type: 'APP_JOB_UPDATE', message, jobId });
@@ -325,6 +328,14 @@ const startServer = async () => {
       console.error('Error in WhatsApp scheduler interval:', err);
     }
   }, 30 * 1000);
+
+  // Customer-app WhatsApp messages (CleanCruisers number) and plan reminders.
+  setInterval(() => {
+    processMessageQueue().catch((err) => console.error('Error sending app WhatsApp messages:', err));
+  }, 30 * 1000);
+  setInterval(() => {
+    queuePlanEndingReminders().catch((err) => console.error('Error queueing plan reminders:', err));
+  }, 30 * 60 * 1000);
 
   // Start delayed job notification scheduler
   setInterval(async () => {

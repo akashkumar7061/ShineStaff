@@ -14,8 +14,9 @@ import { CarType } from '../models/catalog';
 import { AppCustomer, ClosedDay, PlanSubscription } from '../models/customer';
 import { AdminError } from '../errors';
 import { CAR_NAMES } from '../rules/pricing';
+import { invoiceUrl } from '../invoice/invoice';
 import { interval, overlaps, plan as planDay } from '../rules/planner';
-import { addDays, clockLabel, hhmm, isDateKey, istDate, isoIst, now, parseStaffSlot, timeRangeLabel } from '../time';
+import { addDays, clockLabel, dayLabel, hhmm, isDateKey, istDate, isoIst, now, parseStaffSlot, timeRangeLabel } from '../time';
 import {
   addCredit,
   appState,
@@ -189,13 +190,12 @@ export const confirm = async (ref: string, by = 'admin', workerId?: string) => {
     }
     await saveJob(j);
     if (!reassign) {
-      await queueMessage(
-        a.phone,
-        'booking_confirmed',
-        `Your CleanCruisers booking ${a.ref} is confirmed for ${j.date}, expert arrives at ${clockLabel(a.startMinute)}. ` +
-          `Estimated bill ₹${a.bill.total}, pay after the service.`,
-        j._id
-      );
+      const params = [a.ref, dayLabel(j.date!), clockLabel(a.startMinute), a.bill.total];
+      await queueMessage(a.phone, 'booking_confirmed', params, j._id);
+      // The person at the car, when the booker asked us to tell them (A8).
+      if (a.recipient?.notify && a.recipient?.consentAt && a.recipient.phone !== a.phone) {
+        await queueMessage(a.recipient.phone, 'booking_confirmed', params, j._id);
+      }
     }
     return bookingView(j, s);
   });
@@ -232,7 +232,7 @@ export const offerTime = async (
   a.teamMessage = message;
   setState(j, 'rescheduleNeeded', 'Team offered another time', by);
   await saveJob(j);
-  await queueMessage(a.phone, 'time_offered', `New time offered for ${a.ref}: ${slot.date} ${clockLabel(slot.start)}`, j._id);
+  await queueMessage(a.phone, 'time_offered', [a.ref, dayLabel(slot.date), clockLabel(slot.start)], j._id);
   return bookingView(j, s);
 };
 
@@ -305,8 +305,7 @@ export const completionEffects = async (j: JobDoc, method: 'cash' | 'upi' | null
     j.paymentMode = method === 'upi' ? 'upi_online' : 'cash';
   }
   const number = await nextInvoiceNumber();
-  // The PDF is served from this path once S5 adds the invoice generator.
-  a.invoice = { number, url: `${process.env.PUBLIC_BASE_URL ?? ''}/api/app/v1/bookings/${a.ref}/invoice.pdf` };
+  a.invoice = { number, url: invoiceUrl(a.ref) };
   await saveJob(j);
 
   const c = await AppCustomer.findOne({ phone: a.phone });
@@ -332,7 +331,7 @@ export const completionEffects = async (j: JobDoc, method: 'cash' | 'upi' | null
       await sub.save();
     }
   }
-  await queueMessage(a.phone, 'invoice', `Thank you! GST invoice ${number} for ${a.ref}. You earned ₹${cashback} CleanCredit.`, j._id);
+  await queueMessage(a.phone, 'invoice', [number, a.ref, a.bill.total, cashback], j._id);
 };
 
 /**
@@ -352,7 +351,7 @@ export const teamCancel = async (j: JobDoc, reason: string, by = 'admin'): Promi
   j.cancelReason = reason;
   setState(j, 'cancelled', `Cancelled by the team: ${reason}`, by);
   await saveJob(j);
-  await queueMessage(a.phone, 'booking_cancelled', `Your CleanCruisers booking ${a.ref} was cancelled by our team: ${reason}`, j._id);
+  await queueMessage(a.phone, 'booking_cancelled', [a.ref, reason], j._id);
 };
 
 /** H9: customer not available. First time free, then the fee on the next booking. */
@@ -370,7 +369,7 @@ export const missed = async (ref: string, by = 'worker') => {
   await queueMessage(
     a.phone,
     'missed',
-    `Our expert could not reach you for ${a.ref}.${fee > 0 ? ` A ₹${fee} fee will be added to your next booking.` : ''}`,
+    [a.ref, fee > 0 ? `A ₹${fee} fee will be added to your next booking.` : 'There is no fee this time.'],
     j._id
   );
   return bookingView(j, s);
