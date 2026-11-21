@@ -5,6 +5,10 @@
 
 import mongoose, { Schema, Document, Types } from 'mongoose';
 import { CAR_TYPES, CarType } from './catalog';
+import { now } from '../time';
+
+// Timestamps follow the app clock (tests set it; in production it is the real time).
+const stamps = { timestamps: { currentTime: () => now() } };
 
 // ── Customer ──────────────────────────────────────────────────────────────────
 
@@ -35,7 +39,7 @@ const AppCustomerSchema = new Schema<IAppCustomer>(
     lateFeeDue: { type: Number, default: 0, min: 0 },
     noShows: { type: Number, default: 0, min: 0 },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const AppCustomer = mongoose.model<IAppCustomer>('AppCustomer', AppCustomerSchema);
@@ -78,7 +82,7 @@ const AppAddressSchema = new Schema<IAppAddress>(
     isDefault: { type: Boolean, default: false },
     coverage: { type: String, enum: ['covered', 'notCovered', 'unverified'], default: 'unverified' },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const AppAddress = mongoose.model<IAppAddress>('AppAddress', AppAddressSchema);
@@ -111,7 +115,7 @@ const CreditEntrySchema = new Schema<ICreditEntry>(
     bookingRef: { type: String },
     createdBy: { type: String },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const CreditEntry = mongoose.model<ICreditEntry>('AppCreditEntry', CreditEntrySchema);
@@ -150,7 +154,7 @@ const CouponSchema = new Schema<ICoupon>(
     maxUses: { type: Number, default: null },
     active: { type: Boolean, default: true },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const Coupon = mongoose.model<ICoupon>('AppCoupon', CouponSchema);
@@ -170,7 +174,7 @@ const CouponUseSchema = new Schema<ICouponUse>(
     jobId: { type: Schema.Types.ObjectId, ref: 'Job', required: true },
     released: { type: Boolean, default: false },
   },
-  { timestamps: true }
+  stamps
 );
 CouponUseSchema.index({ code: 1, phone: 1 });
 
@@ -209,7 +213,7 @@ const PlanSubscriptionSchema = new Schema<IPlanSubscription>(
     paid: { type: Boolean, default: false },
     cancelled: { type: Boolean, default: false },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const PlanSubscription = mongoose.model<IPlanSubscription>('AppPlanSubscription', PlanSubscriptionSchema);
@@ -228,7 +232,7 @@ const ClosedDaySchema = new Schema<IClosedDay>(
     reason: { type: String, required: true },
     createdBy: { type: String },
   },
-  { timestamps: true }
+  stamps
 );
 
 export const ClosedDay = mongoose.model<IClosedDay>('AppClosedDay', ClosedDaySchema);
@@ -251,3 +255,30 @@ const DayLockSchema = new Schema<IDayLock>({
 });
 
 export const DayLock = mongoose.model<IDayLock>('AppDayLock', DayLockSchema);
+
+// ── Messages to send ──────────────────────────────────────────────────────────
+// WhatsApp messages from the CleanCruisers number (contract section 10). The
+// rules queue them here; the sender (S5) delivers them with approved templates.
+
+export interface IAppMessage extends Document {
+  phone: string;
+  template: string;
+  text: string;
+  jobId?: Types.ObjectId;
+  status: 'queued' | 'sent' | 'failed';
+  error?: string;
+}
+
+const AppMessageSchema = new Schema<IAppMessage>(
+  {
+    phone: { type: String, required: true },
+    template: { type: String, required: true },
+    text: { type: String, required: true },
+    jobId: { type: Schema.Types.ObjectId, ref: 'Job' },
+    status: { type: String, enum: ['queued', 'sent', 'failed'], default: 'queued', index: true },
+    error: { type: String },
+  },
+  stamps
+);
+
+export const AppMessage = mongoose.model<IAppMessage>('AppMessage', AppMessageSchema);

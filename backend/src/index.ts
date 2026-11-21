@@ -12,6 +12,8 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { checkSecrets } from './config/secrets';
 import { seedAppData } from './app/seed/seedAppData';
+import { appRouter } from './app/routes';
+import { checkAppAuth } from './app/auth';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -136,6 +138,8 @@ app.use('/api/qr', qrRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/material-requests', materialRoutes);
+// Customer app API (CleanCruisers app), contract v1.
+app.use('/api/app/v1', appRouter());
 
 // Base route
 app.get('/', (req, res) => {
@@ -281,6 +285,7 @@ const clearAllDistancesAndLogsEver = async () => {
 
 const startServer = async () => {
   checkSecrets();
+  checkAppAuth();
   await connectDB();
   await seedAdmin();
   const appSeed = await seedAppData();

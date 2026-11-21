@@ -61,6 +61,7 @@ describe('jobs from the app', () => {
     clientPhone: '9876543210',
   };
   const app = {
+    ref: 'CC-TEST0001',
     phone: '9876543210',
     serviceId: 'wash-full',
     carType: 'hatchback',
@@ -84,7 +85,9 @@ describe('jobs from the app', () => {
 
   it('one clientRef can never make two jobs; admin jobs need none', async () => {
     await Job.create({ ...base, source: 'app', clientRef: 'CC-DUP00001', app });
-    await expect(Job.create({ ...base, source: 'app', clientRef: 'CC-DUP00001', app })).rejects.toThrow(/duplicate key/);
+    await expect(
+      Job.create({ ...base, source: 'app', clientRef: 'CC-DUP00001', app: { ...app, ref: 'CC-TEST0002' } })
+    ).rejects.toThrow(/duplicate key/);
     await Job.create(base);
     await Job.create(base);
     expect(await Job.countDocuments({ source: 'admin' })).toBe(2);

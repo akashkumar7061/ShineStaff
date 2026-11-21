@@ -91,14 +91,18 @@ export interface IJob extends Document {
     updatedBy?: string;
     /** Shown to the customer in the app's booking history. */
     customerNote?: string;
+    /** The customer-facing status at that moment (contract status values). */
+    appStatus?: string;
   }>;
 }
 
 /** Customer-app details of a job. Bill, offers and requests are stored in
  *  the contract's own shapes (docs/API_CONTRACT.md in the app repo). */
 export interface IJobApp {
+  ref: string; // the booking ID the customer sees, e.g. CC-7K4Q2X9M
   phone: string; // the verified booker
   serviceId: string;
+  detailing?: boolean; // needs a worker with the detailing skill
   carType: 'hatchback' | 'sedan' | 'suv' | 'luxury';
   carModel: string;
   extras: Array<{ id: string; qty: number }>;
@@ -208,14 +212,17 @@ const JobSchema = new Schema<IJob>({
     timestamp: { type: Date, default: Date.now },
     remarks: { type: String, default: '' },
     updatedBy: { type: String, default: '' },
-    customerNote: { type: String }
+    customerNote: { type: String },
+    appStatus: { type: String }
   }],
   source: { type: String, enum: ['admin', 'app'], default: 'admin' },
   clientRef: { type: String },
   app: {
     type: new Schema({
+      ref: { type: String, required: true },
       phone: { type: String, required: true },
       serviceId: { type: String, required: true },
+      detailing: { type: Boolean, default: false },
       carType: { type: String, enum: ['hatchback', 'sedan', 'suv', 'luxury'], required: true },
       carModel: { type: String, default: '' },
       extras: [{ _id: false, id: String, qty: Number }],
@@ -258,5 +265,7 @@ JobSchema.index({ source: 1, status: 1, date: 1 });
 JobSchema.index({ 'app.phone': 1, date: -1 });
 // The app's idempotency key: unique among app jobs only.
 JobSchema.index({ clientRef: 1 }, { unique: true, partialFilterExpression: { clientRef: { $type: 'string' } } });
+JobSchema.index({ 'app.ref': 1 }, { unique: true, partialFilterExpression: { 'app.ref': { $type: 'string' } } });
+JobSchema.index({ 'app.planSubId': 1 }, { sparse: true });
 
 export default mongoose.model<IJob>('Job', JobSchema);

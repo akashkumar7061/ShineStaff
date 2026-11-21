@@ -1,0 +1,185 @@
+// Public calls and the customer's own data (contract sections 3, 4, 7, 9).
+
+import Job from '../../models/Job';
+import { CatalogPlan, CatalogService } from '../models/catalog';
+import { AppAddress, AppCustomer, Coupon, CreditEntry } from '../models/customer';
+import { ApiCode, ApiError, invalid } from '../errors';
+import { couponConditions, couponHeadline } from '../rules/pricing';
+import { hhmm } from '../time';
+import { AppState, appState, coverageFor, creditLots, getCustomer, isObjectId, isUpcoming, savedAddressView, walletEntryView } from './common';
+import { checkedAddress, isFirstBooking, myPlans, settings } from './bookings';
+import { AddressIn } from './common';
+import { CarType } from '../models/catalog';
+
+export const config = async () => {
+  const s = await settings();
+  return {
+    workingHours: { open: hhmm(s.open), close: hhmm(s.close) },
+    confirmWithinMinutes: s.confirmWithinMinutes,
+    bookingWindowDays: s.bookingWindowDays,
+    cancelPolicy: { freeHoursBefore: s.cancelFreeHours, feeHoursBefore: s.cancelFeeHours, fee: s.cancelFee },
+    supportWhatsApp: s.supportWhatsApp,
+    catalogVersion: s.catalogVersion,
+    minAppVersion: s.minAppVersion,
+  };
+};
+
+/** The catalog without internal costs (material cost is never sent). */
+export const catalog = async () => {
+  const s = await settings();
+  const services = await CatalogService.find({}).sort({ sortOrder: 1, _id: 1 }).lean();
+  const plans = await CatalogPlan.find({ active: true }).sort({ _id: 1 }).lean();
+  return {
+    version: s.catalogVersion,
+    services: services.map((x) => ({
+      id: x.serviceId,
+      category: x.category,
+      name: x.name,
+      active: x.active,
+      prices: x.prices,
+      durationMinutes: x.durationMinutes,
+      extras: x.extras.map((e) => ({ id: e.id, name: e.name, price: e.price, maxQty: e.maxQty, unit: e.unit ?? null, minutes: e.minutes })),
+    })),
+    plans: plans.map((p) => ({
+      id: p.planId,
+      name: p.name,
+      serviceId: p.serviceId,
+      visits: p.visits,
+      days: p.days,
+      prices: p.prices,
+      includes: p.includes,
+      onlyInAreas: p.onlyInAreas,
+    })),
+  };
+};
+
+export const offers = async () => {
+  const list = await Coupon.find({ active: true }).sort({ _id: 1 }).lean();
+  return list.map((c) => ({
+    code: c.code,
+    title: c.title,
+    headline: couponHeadline(c),
+    conditions: couponConditions(c),
+    validTill: c.endsOn ?? null,
+  }));
+};
+
+export const coverage = async (x: { lat?: number; lng?: number; pincode?: string }) => {
+  const c = coverageFor(await settings(), x);
+  return { coverage: c, areaName: c === 'covered' ? 'Delhi NCR' : null };
+};
+
+// ── Profile ───────────────────────────────────────────────────────────────────
+
+export const me = async (phone: string, firebaseUid?: string) => {
+  const c = await getCustomer(phone, firebaseUid);
+  const lots = await creditLots(phone);
+  const plans = (await myPlans(phone)).filter((p) => p.status === 'active' || p.status === 'pendingFirstVisit');
+  return {
+    phone,
+    name: c.name,
+    car: c.car?.type ? { type: c.car.type, model: c.car.model ?? '' } : null,
+    isFirstBooking: await isFirstBooking(phone),
+    wallet: {
+      balance: lots.reduce((s, l) => s + l.remaining, 0),
+      nextExpiry: lots.length ? { amount: lots[0].remaining, on: lots[0].expiresOn } : null,
+    },
+    referralCode: c.referralCode,
+    activePlans: plans,
+    lateCancelFeeDue: c.lateFeeDue,
+  };
+};
+
+export const updateMe = async (
+  phone: string,
+  x: { name?: string; car?: { type: CarType; model: string }; referralCode?: string }
+) => {
+  const c = await getCustomer(phone);
+  if (x.name !== undefined) {
+    if (x.name.trim().length < 2) throw invalid('name', 'Please enter your name.');
+    c.name = x.name.trim();
+  }
+  if (x.car) c.car = x.car;
+  const code = x.referralCode?.trim().toUpperCase();
+  if (code) {
+    if (c.referredBy) throw invalid('referralCode', 'A referral code is already added.');
+    if (await Job.exists({ source: 'app', 'app.phone': phone })) {
+      throw invalid('referralCode', 'Referral codes work before your first booking.');
+    }
+    const owner = await AppCustomer.findOne({ referralCode: code }).lean();
+    if (!owner || owner.phone === phone) throw invalid('referralCode', 'This referral code is not valid.');
+    c.referredBy = owner.phone;
+  }
+  await c.save();
+  return me(phone);
+};
+
+// ── Addresses ─────────────────────────────────────────────────────────────────
+
+export const addresses = async (phone: string) =>
+  (await AppAddress.find({ phone }).sort({ _id: 1 })).map(savedAddressView);
+
+export const addAddress = async (phone: string, a: AddressIn & { isDefault?: boolean }) => {
+  const s = await settings();
+  const checked = checkedAddress(s, a);
+  const count = await AppAddress.countDocuments({ phone });
+  const isDefault = count === 0 || Boolean(a.isDefault);
+  if (isDefault) await AppAddress.updateMany({ phone }, { $set: { isDefault: false } });
+  const saved = await AppAddress.create({ phone, ...checked, isDefault });
+  return savedAddressView(saved);
+};
+
+const ownAddress = async (phone: string, id: string) => {
+  const a = isObjectId(id) ? await AppAddress.findOne({ _id: id, phone }) : null;
+  if (!a) throw new ApiError(ApiCode.notFound, 'Address not found.');
+  return a;
+};
+
+export const updateAddress = async (phone: string, id: string, a: AddressIn & { isDefault?: boolean }) => {
+  const s = await settings();
+  const doc = await ownAddress(phone, id);
+  const checked = checkedAddress(s, a);
+  if (a.isDefault) await AppAddress.updateMany({ phone, _id: { $ne: doc._id } }, { $set: { isDefault: false } });
+  doc.set({ ...checked, isDefault: a.isDefault ?? doc.isDefault });
+  await doc.save();
+  return savedAddressView(doc);
+};
+
+export const deleteAddress = async (phone: string, id: string) => {
+  const doc = await ownAddress(phone, id);
+  const jobs = await Job.find({ source: 'app', 'app.phone': phone, 'app.addressId': doc._id }).lean();
+  if (jobs.some((j) => isUpcoming(appState(j)))) {
+    throw new ApiError(ApiCode.changeNotAllowed, 'An upcoming booking uses this address.');
+  }
+  await doc.deleteOne();
+  if (!(await AppAddress.exists({ phone, isDefault: true }))) {
+    const first = await AppAddress.findOne({ phone }).sort({ _id: 1 });
+    if (first) {
+      first.isDefault = true;
+      await first.save();
+    }
+  }
+};
+
+// ── Wallet and referral ───────────────────────────────────────────────────────
+
+export const wallet = async (phone: string) => {
+  const lots = await creditLots(phone);
+  const entries = await CreditEntry.find({ phone }).sort({ createdAt: -1, _id: -1 });
+  return { balance: lots.reduce((s, l) => s + l.remaining, 0), entries: entries.map(walletEntryView) };
+};
+
+export const referral = async (phone: string) => {
+  const s = await settings();
+  const c = await getCustomer(phone);
+  const joined = await AppCustomer.find({ referredBy: phone }).lean();
+  return {
+    code: c.referralCode,
+    rewardEach: s.referralReward,
+    joined: joined.length,
+    rewarded: joined.filter((x) => x.referralRewarded).length,
+    shareText:
+      'Get your car washed at your doorstep with CleanCruisers. ' +
+      `Use my code ${c.referralCode} and we both get ₹${s.referralReward} CleanCredit.`,
+  };
+};
