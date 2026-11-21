@@ -25,6 +25,9 @@ export interface IUser extends Document {
     lng?: number;
   };
   lastActive?: Date;
+  /** What this worker can do beyond washes (e.g. 'detailing'); the customer
+   *  app only assigns detailing jobs to workers with that skill. */
+  skills?: string[];
   pushSubscriptions?: Array<{
     endpoint: string;
     keys: {
@@ -63,6 +66,7 @@ const UserSchema = new Schema<IUser>({
     lng: { type: Number }
   },
   lastActive: { type: Date },
+  skills: { type: [String], default: [] },
   pushSubscriptions: {
     type: [{
       endpoint: { type: String, required: true },

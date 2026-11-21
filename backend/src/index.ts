@@ -11,6 +11,7 @@ import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { checkSecrets } from './config/secrets';
+import { seedAppData } from './app/seed/seedAppData';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -282,6 +283,10 @@ const startServer = async () => {
   checkSecrets();
   await connectDB();
   await seedAdmin();
+  const appSeed = await seedAppData();
+  if (appSeed.services || appSeed.plans || appSeed.coupons || appSeed.settings) {
+    console.log('[app] Seeded customer-app data:', appSeed);
+  }
   // await seedDefaultQRCodes();
   await backfillTravelLogs();
   await backfillCustomerContacts();
