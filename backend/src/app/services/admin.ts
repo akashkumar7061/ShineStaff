@@ -536,6 +536,7 @@ export const adminView = async (j: JobDoc) => {
   const pin = a.address?.pin;
   return {
     ...view,
+    jobId: j.id as string, // ShineStaff job, for its own job screens
     phone: a.phone,
     customerName: customer?.name ?? '',
     noShows: customer?.noShows ?? 0,

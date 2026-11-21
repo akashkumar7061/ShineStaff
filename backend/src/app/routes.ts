@@ -81,14 +81,13 @@ const extrasQuery = (v: unknown): Record<string, number> => {
   return out;
 };
 
-const PARKING = ['Basement parking', 'Open parking', 'Outside the house', 'Office parking'];
 
 export const addressIn = (v: unknown, field = 'address'): AddressIn & { isDefault?: boolean } => {
   const a = obj(v, field);
   const label = (a.label ?? 'home') as AddressIn['label'];
   if (!['home', 'work', 'other'].includes(label)) throw invalid(field, 'Please pick home, work or other.');
-  const parking = optStr(a.parking, field, 40);
-  if (parking !== null && !PARKING.includes(parking)) throw invalid(field, 'Please pick where the car is parked.');
+  // Where the car stands, as the app words it (e.g. "Basement Covered · P2 pillar 14").
+  const parking = optStr(a.parking, field, 80)?.trim() || null;
   let pin: AddressIn['pin'] = null;
   if (a.pin) {
     const p = obj(a.pin, field);
