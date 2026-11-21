@@ -3,3 +3,6 @@ dist/
 .env
 .DS_Store
 *.log
+
+# Uploaded files (worker selfies, photos) are personal data: never commit them.
+backend/uploads/

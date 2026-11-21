@@ -24,7 +24,7 @@ const SettingsSchema = new Schema<ISettings>({
   halfDayThresholdHours: { type: Number, default: 4 },
   adminEmailForAlerts: { type: String, default: '' },
   adminAlertPhone: { type: String, default: '' },
-  qrSecurityPassword: { type: String, default: 'admin123' },
+  qrSecurityPassword: { type: String, default: '' },
   googleMapsApiKey: { type: String, default: '' },
   enableEmergencyBuffer: { type: Boolean, default: true },
   emergencyBufferSlots: { type: Number, default: 1 }

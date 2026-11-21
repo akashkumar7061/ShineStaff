@@ -9,6 +9,8 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { checkSecrets } from './config/secrets';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -199,8 +201,11 @@ const seedAdmin = async () => {
     const adminCount = await User.countDocuments({ role: 'admin' });
     if (adminCount === 0) {
       console.log('No administrator found. Seeding default admin account...');
+      // Never a fixed password: SEED_ADMIN_PASSWORD if given, else a random
+      // one printed once in the server log. Change it after the first login.
+      const password = process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
       const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash('admin123', salt);
+      const hashedPassword = await bcrypt.hash(password, salt);
 
       const defaultAdmin = new User({
         name: 'System Administrator',
@@ -214,7 +219,9 @@ const seedAdmin = async () => {
       });
 
       await defaultAdmin.save();
-      console.log('Default Admin seeded: admin@shinestaff.com / admin123');
+      console.log(process.env.SEED_ADMIN_PASSWORD
+        ? 'Default admin seeded: log in with mobile 9876543210 (password from SEED_ADMIN_PASSWORD).'
+        : `Default admin seeded: log in with mobile 9876543210 / ${password}  (shown once: change it after logging in)`);
     }
   } catch (error) {
     console.error('Failed to seed default admin:', error);
@@ -272,6 +279,7 @@ const clearAllDistancesAndLogsEver = async () => {
 };
 
 const startServer = async () => {
+  checkSecrets();
   await connectDB();
   await seedAdmin();
   // await seedDefaultQRCodes();

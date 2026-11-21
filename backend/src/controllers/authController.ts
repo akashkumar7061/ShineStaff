@@ -1,3 +1,4 @@
+import { jwtSecret } from '../config/secrets';
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -22,7 +23,7 @@ const parseCookies = (req: Request) => {
 
 // Helper to generate and save both access and refresh tokens
 const generateTokens = async (userId: string, res: Response) => {
-  const secret = process.env.JWT_SECRET || 'supersecretshinestaffkey12345!';
+  const secret = jwtSecret();
   
   // Access Token expires in 15 minutes
   const accessToken = jwt.sign({ id: userId }, secret, { expiresIn: '15m' });
@@ -164,7 +165,7 @@ export const refresh = async (req: Request, res: Response) => {
   }
 
   try {
-    const secret = process.env.JWT_SECRET || 'supersecretshinestaffkey12345!';
+    const secret = jwtSecret();
     const decoded = jwt.verify(token, secret) as { id: string };
 
     const savedToken = await RefreshToken.findOne({ token, userId: decoded.id });
