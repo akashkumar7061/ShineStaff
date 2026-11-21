@@ -22,6 +22,7 @@ export type Interval = [number, number];
 
 export interface PlanWorker {
   id: string;
+  name?: string;
   detailing: boolean;
 }
 
@@ -67,7 +68,13 @@ export const lunchFits = (s: PlanSettings, busy: Interval[]): boolean => {
  * Places every floating job plus [candidate] on a worker, earliest first,
  * least busy worker first. Returns null when something doesn't fit.
  */
-export const plan = (s: PlanSettings, load: DayLoad, candidate?: FloatingJob): PlanResult | null => {
+export const plan = (
+  s: PlanSettings,
+  load: DayLoad,
+  candidate?: FloatingJob,
+  /** Jobs that must go to a given worker (the admin picked one). */
+  pinned?: Map<string, string>
+): PlanResult | null => {
   if (candidate && (candidate.start < s.firstArrival || candidate.start + candidate.duration > s.close)) {
     return null;
   }
@@ -83,7 +90,7 @@ export const plan = (s: PlanSettings, load: DayLoad, candidate?: FloatingJob): P
     const canPause = coversLunch && j.start + j.duration + s.lunchMinutes <= s.close;
     // Stable sort: equal load keeps the workers' own order.
     const workers = load.workers
-      .filter((w) => !j.detailing || w.detailing)
+      .filter((w) => (!j.detailing || w.detailing) && (!pinned?.has(j.ref) || pinned.get(j.ref) === w.id))
       .map((w, i) => ({ w, i }))
       .sort((a, b) => busy.get(a.w.id)!.length - busy.get(b.w.id)!.length || a.i - b.i)
       .map((x) => x.w);

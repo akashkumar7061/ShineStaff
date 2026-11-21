@@ -8,16 +8,19 @@
 import mongoose from 'mongoose';
 import Job, { IJob } from '../../models/Job';
 import Leave from '../../models/Leave';
+import User from '../../models/User';
 import { AppSettings } from '../models/AppSettings';
 import { CarType } from '../models/catalog';
 import { AppCustomer, ClosedDay, PlanSubscription } from '../models/customer';
 import { AdminError } from '../errors';
 import { CAR_NAMES } from '../rules/pricing';
 import { interval, overlaps, plan as planDay } from '../rules/planner';
-import { addDays, clockLabel, hhmm, isDateKey, istDate, isoIst, now, timeRangeLabel } from '../time';
+import { addDays, clockLabel, hhmm, isDateKey, istDate, isoIst, now, parseStaffSlot, timeRangeLabel } from '../time';
 import {
   addCredit,
   appState,
+  getCustomer,
+  ist,
   isUpcoming,
   JobDoc,
   logNote,
@@ -30,7 +33,11 @@ import {
 } from './common';
 import { loadDay, planSettings } from './day';
 import {
+  BookingIn,
   bookingView,
+  createBooking,
+  isFirstBooking,
+  slotsFor,
   durationOf,
   findService,
   placeJob,
@@ -72,37 +79,106 @@ export const overdue = async (): Promise<string[]> => {
     .map((j) => j.app!.ref);
 };
 
-/** The worker the planner would give the job, without saving anything. */
-export const suggestWorker = async (ref: string): Promise<string | null> => {
+// ── Suggested worker (G2) ─────────────────────────────────────────────────────
+
+const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }): number => {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 10) / 10;
+};
+
+const hasPoint = (p: unknown): p is { lat: number; lng: number } =>
+  !!p && typeof (p as { lat?: unknown }).lat === 'number' && typeof (p as { lng?: unknown }).lng === 'number';
+
+export interface WorkerOption {
+  workerId: string;
+  name: string;
+  fits: boolean;
+  jobsThatDay: number;
+  /** Straight-line km from the worker's previous job that day (or home); null without a map pin. */
+  km: number | null;
+  from: 'previousJob' | 'home' | null;
+  overLimit: boolean;
+}
+
+/**
+ * Every worker who could take the job, best first: fits the day, then the
+ * shortest distance from their previous job (or home), then fewer jobs.
+ * Distances are straight lines, not road distance.
+ */
+export const workerOptions = async (ref: string): Promise<WorkerOption[]> => {
   const s = await settings();
   const j = await jobByRef(ref);
   const a = j.app!;
-  const placed = planDay(planSettings(s), await loadDay(s, j.date!, j.id), {
-    ref: a.ref,
-    start: a.startMinute,
-    duration: a.durationMinutes,
-    detailing: Boolean(a.detailing),
-  });
-  return placed?.worker.get(a.ref) ?? null;
+  const day = j.date!;
+  const load = await loadDay(s, day, j.id);
+  const ps = planSettings(s);
+  const candidate = { ref: a.ref, start: a.startMinute, duration: a.durationMinutes, detailing: Boolean(a.detailing) };
+  const target = hasPoint(a.address?.pin) ? a.address.pin : hasPoint(j.location) ? j.location : null;
+
+  const dayJobs = await Job.find({ date: day, workerId: { $ne: null }, status: { $nin: ['cancelled', 'rejected', 'missed'] }, _id: { $ne: j._id } })
+    .select('workerId location timeSlot app.startMinute')
+    .lean();
+  const users = await User.find({ _id: { $in: load.workers.map((w) => w.id) } }).select('_id homeLocation').lean();
+  const home = new Map(users.map((u) => [String(u._id), u.homeLocation]));
+
+  const out: WorkerOption[] = [];
+  for (const w of load.workers) {
+    if (candidate.detailing && !w.detailing) continue;
+    const fits = planDay(ps, load, candidate, new Map([[a.ref, w.id]])) !== null;
+    const mine = dayJobs.filter((x) => String(x.workerId) === w.id);
+    const startOf = (x: (typeof mine)[number]) => x.app?.startMinute ?? parseStaffSlot(x.timeSlot)?.start ?? 0;
+    const before = mine.filter((x) => startOf(x) < a.startMinute && hasPoint(x.location)).sort((p, q) => startOf(q) - startOf(p))[0];
+    let dist: number | null = null;
+    let from: WorkerOption['from'] = null;
+    if (target && before && hasPoint(before.location)) {
+      dist = km(before.location, target);
+      from = 'previousJob';
+    } else if (target && hasPoint(home.get(w.id))) {
+      dist = km(home.get(w.id) as { lat: number; lng: number }, target);
+      from = 'home';
+    }
+    out.push({ workerId: w.id, name: w.name ?? '', fits, jobsThatDay: mine.length, km: dist, from, overLimit: dist !== null && dist > s.maxLegKm });
+  }
+  out.sort(
+    (p, q) =>
+      Number(q.fits) - Number(p.fits) ||
+      (p.km ?? Number.MAX_VALUE) - (q.km ?? Number.MAX_VALUE) ||
+      p.jobsThatDay - q.jobsThatDay
+  );
+  return out;
 };
 
-/** One-tap Confirm (H2): assigns a worker, confirms, queues the WhatsApp. */
-export const confirm = async (ref: string, by = 'admin') => {
+/** The worker the Confirm button uses: the best option that fits. */
+export const suggestWorker = async (ref: string): Promise<string | null> =>
+  (await workerOptions(ref)).find((o) => o.fits)?.workerId ?? null;
+
+/**
+ * One-tap Confirm (H2): assigns the worker (the admin's pick, or the
+ * suggested one), confirms, queues the WhatsApp. Also reassigns a job whose
+ * worker dropped out.
+ */
+export const confirm = async (ref: string, by = 'admin', workerId?: string) => {
   const s = await settings();
   const j0 = await jobByRef(ref);
+  const pick = workerId ?? (await suggestWorker(ref)) ?? undefined;
   return withDayLock(j0.date!, async () => {
     const j = await jobByRef(ref);
     const a = j.app!;
     const state = appState(j);
     const reassign = state === 'confirmed' && a.needsReassign;
     if (state !== 'requested' && !reassign) throw wrongState(j);
-    const placed = planDay(planSettings(s), await loadDay(s, j.date!, j.id), {
-      ref: a.ref,
-      start: a.startMinute,
-      duration: a.durationMinutes,
-      detailing: Boolean(a.detailing),
-    });
-    if (!placed) throw new AdminError(`No worker is free for ${ref}`);
+    const candidate = { ref: a.ref, start: a.startMinute, duration: a.durationMinutes, detailing: Boolean(a.detailing) };
+    const load = await loadDay(s, j.date!, j.id);
+    const placed =
+      (pick ? planDay(planSettings(s), load, candidate, new Map([[a.ref, pick]])) : null) ??
+      (workerId ? null : planDay(planSettings(s), load, candidate));
+    if (!placed) {
+      throw new AdminError(workerId ? 'That worker is not free for this job' : `No worker is free for ${ref}`);
+    }
     placeJob(s, j, j.date!, a.startMinute, placed.paused.has(a.ref), placed.worker.get(a.ref)!);
     a.needsReassign = false;
     a.holdUntil = null;
@@ -411,4 +487,110 @@ export const reopenDay = async (day: string): Promise<void> => {
 export const goodwill = async (phone: string, amount: number, reason: string, by = 'admin'): Promise<void> => {
   if (!Number.isInteger(amount) || amount <= 0 || !reason.trim()) throw new AdminError('Enter an amount and a reason');
   await addCredit(await settings(), phone, amount, 'goodwill', reason, { createdBy: by });
+};
+
+// ── Inbox (G1) and the admin's view of a booking ──────────────────────────────
+
+/** The customer-facing booking plus what only the team sees. */
+export const adminView = async (j: JobDoc) => {
+  const s = await settings();
+  const a = j.app!;
+  const view = await bookingView(j, s);
+  const customer = await AppCustomer.findOne({ phone: a.phone }).lean();
+  const worker = j.workerId ? await User.findById(j.workerId).select('name').lean() : null;
+  const created = j.timeline?.[0]?.timestamp ?? (j as unknown as { createdAt: Date }).createdAt;
+  const t = now();
+  const pin = a.address?.pin;
+  return {
+    ...view,
+    phone: a.phone,
+    customerName: customer?.name ?? '',
+    noShows: customer?.noShows ?? 0,
+    firstBooking: await isFirstBooking(a.phone, j.id),
+    workerId: j.workerId ? String(j.workerId) : null,
+    workerName: worker?.name ?? null,
+    needsReassign: Boolean(a.needsReassign),
+    waitingMinutes: Math.max(0, Math.round((t.getTime() - new Date(created).getTime()) / 60_000)),
+    overdue: view.status === 'requested' && !(a.holdUntil && new Date(a.holdUntil) > t),
+    mapUrl: pin ? `https://www.google.com/maps/search/?api=1&query=${pin.lat},${pin.lng}` : null,
+    /** What a cancel would cost if asked now (shown on cancel cards). */
+    feeIfCancelledNow:
+      (istDate(j.date!, a.startMinute).getTime() - t.getTime()) / 60_000 < s.cancelFeeHours * 60 ? s.cancelFee : 0,
+  };
+};
+export type AdminBookingView = Awaited<ReturnType<typeof adminView>>;
+
+export type InboxKind = 'newRequest' | 'customerRequest' | 'reassign' | 'needsNewTime' | 'carSizeWaiting';
+
+/**
+ * Everything that needs a decision, most urgent first: overdue requests,
+ * then by how long they have waited.
+ */
+export const inbox = async (): Promise<Array<{ kind: InboxKind; booking: AdminBookingView }>> => {
+  const t = now();
+  const jobs = await Job.find({
+    source: 'app',
+    status: { $in: ['pending', 'accepted', 'pending_reschedule', 'postponed', 'on_the_way'] },
+  });
+  const items: Array<{ kind: InboxKind; booking: AdminBookingView }> = [];
+  for (const j of jobs) {
+    const a = j.app!;
+    const state = appState(j);
+    let kind: InboxKind | null = null;
+    if (a.openRequest) kind = 'customerRequest';
+    else if (state === 'requested') kind = 'newRequest';
+    else if (state === 'confirmed' && a.needsReassign) kind = 'reassign';
+    else if (state === 'rescheduleNeeded' && (!a.offer || !(new Date(a.offer.expiresAt) > t))) kind = 'needsNewTime';
+    else if (a.pendingChange && !(new Date(a.pendingChange.expiresAt) > t)) kind = 'carSizeWaiting';
+    if (kind) items.push({ kind, booking: await adminView(j) });
+  }
+  items.sort(
+    (p, q) => Number(q.booking.overdue) - Number(p.booking.overdue) || q.booking.waitingMinutes - p.booking.waitingMinutes
+  );
+  return items;
+};
+
+export const bookingForAdmin = async (ref: string) => adminView(await jobByRef(ref));
+
+/** App bookings on a day (all states), by start time. */
+export const bookingsOn = async (day: string) => {
+  if (!isDateKey(day)) throw new AdminError('Pick a day');
+  const jobs = await Job.find({ source: 'app', date: day });
+  jobs.sort((p, q) => p.app!.startMinute - q.app!.startMinute);
+  const out = [];
+  for (const j of jobs) out.push(await adminView(j));
+  return out;
+};
+
+/** The next open times for a booking, to offer the customer (G2). */
+export const nextFreeSlots = async (ref: string, count = 3) => {
+  const s = await settings();
+  const j = await jobByRef(ref);
+  const a = j.app!;
+  const today = ist(now()).key;
+  const from = j.date! < today ? today : j.date!;
+  const out = [];
+  for (let i = 0; i < s.bookingWindowDays && out.length < count; i++) {
+    const open = (await slotsFor(s, addDays(from, i), Boolean(a.detailing), a.durationMinutes, j.id)).filter((x) => x.open);
+    out.push(...open.slice(0, count - out.length));
+  }
+  return out;
+};
+
+/** A booking the team takes on the phone: same prices and capacity as the app. */
+export const phoneBooking = async (
+  x: { phone: string; name: string; confirmNow: boolean; workerId?: string } & BookingIn,
+  by = 'admin'
+) => {
+  if (!/^[6-9]\d{9}$/.test(x.phone)) throw new AdminError('Enter a 10-digit mobile number');
+  const c = await getCustomer(x.phone);
+  if (x.name.trim().length >= 2 && !c.name) {
+    c.name = x.name.trim();
+    await c.save();
+  }
+  const { phone, name: _name, confirmNow, workerId, ...r } = x;
+  const b = await createBooking(phone, r, { byAdmin: by });
+  if (!confirmNow) return bookingForAdmin(b.ref);
+  await confirm(b.ref, by, workerId);
+  return bookingForAdmin(b.ref);
 };

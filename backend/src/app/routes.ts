@@ -40,13 +40,13 @@ const str = (v: unknown, field: string, max = 300): string => {
 };
 const optStr = (v: unknown, field: string, max = 300): string | null => (v === undefined || v === null ? null : str(v, field, max));
 
-const carIn = (v: unknown, field = 'car'): { type: CarType; model: string } => {
+export const carIn = (v: unknown, field = 'car'): { type: CarType; model: string } => {
   const c = obj(v, field);
   if (!CAR_TYPES.includes(c.type as CarType)) throw invalid(field, 'Please pick your car size.');
   return { type: c.type as CarType, model: str(c.model, field, 60).trim() };
 };
 
-const slotIn = (v: unknown, field = 'slot'): { date: string; start: number } => {
+export const slotIn = (v: unknown, field = 'slot'): { date: string; start: number } => {
   const s = obj(v, field);
   const start = parseHhmm(s.start);
   if (!isDateKey(s.date) || start === null) throw invalid(field, 'Please pick a time.');
@@ -81,7 +81,7 @@ const extrasQuery = (v: unknown): Record<string, number> => {
 
 const PARKING = ['Basement parking', 'Open parking', 'Outside the house', 'Office parking'];
 
-const addressIn = (v: unknown, field = 'address'): AddressIn & { isDefault?: boolean } => {
+export const addressIn = (v: unknown, field = 'address'): AddressIn & { isDefault?: boolean } => {
   const a = obj(v, field);
   const label = (a.label ?? 'home') as AddressIn['label'];
   if (!['home', 'work', 'other'].includes(label)) throw invalid(field, 'Please pick home, work or other.');
@@ -119,7 +119,7 @@ const recipientIn = (v: unknown): bookings.Recipient | null => {
   return { name, phone, notify: r.notify === true, consentAt: optStr(r.consentAt, 'recipient', 40) };
 };
 
-const bookingIn = (body: unknown): bookings.BookingIn => {
+export const bookingIn = (body: unknown): bookings.BookingIn => {
   const b = obj(body, 'body');
   const expected = b.expectedTotal;
   if (expected !== undefined && expected !== null && !Number.isInteger(expected)) throw invalid('expectedTotal', 'Please try again.');

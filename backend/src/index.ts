@@ -13,7 +13,10 @@ import crypto from 'crypto';
 import { checkSecrets } from './config/secrets';
 import { seedAppData } from './app/seed/seedAppData';
 import { appRouter } from './app/routes';
+import { appAdminRouter } from './app/adminRoutes';
 import { checkAppAuth } from './app/auth';
+import { setAdminAlertSender } from './app/notify';
+import { sendPushToAdmins } from './utils/push';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -61,6 +64,13 @@ io = new SocketIOServer(server, {
 });
 
 export const getIO = () => io;
+
+// Customer-app alerts go to admins only (their socket rooms) and to their browser push.
+setAdminAlertSender(async (a) => {
+  const admins = await User.find({ role: 'admin' }).select('_id').lean();
+  for (const ad of admins) io.to(String(ad._id)).emit('adminNotification', { type: a.type, message: a.message, ref: a.ref });
+  await sendPushToAdmins('CleanCruisers app', a.message, '/admin/app-inbox');
+});
 
 // Socket connection logic
 io.on('connection', (socket) => {
@@ -140,6 +150,8 @@ app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/material-requests', materialRoutes);
 // Customer app API (CleanCruisers app), contract v1.
 app.use('/api/app/v1', appRouter());
+// Admin side of the customer app: Inbox, Confirm, catalog, coupons, app settings.
+app.use('/api/app-admin', appAdminRouter());
 
 // Base route
 app.get('/', (req, res) => {

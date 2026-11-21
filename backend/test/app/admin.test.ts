@@ -1,0 +1,291 @@
+// S3: the admin side of the customer app (/api/app-admin): Inbox, one-tap
+// Confirm with a suggested worker, customer requests, phone bookings,
+// catalog, coupons and app settings. Local throw-away database.
+//
+// Clock: Monday 23 Nov 2026, 10:00 IST. Bookings are for Tuesday (worker 1 is off).
+
+process.env.APP_AUTH_DEV = 'true';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-for-the-admin-api-0123456789abcdef';
+
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { useTestDb } from '../helpers/db';
+import User from '../../src/models/User';
+import Job from '../../src/models/Job';
+import { appRouter } from '../../src/app/routes';
+import { appAdminRouter } from '../../src/app/adminRoutes';
+import { AdminAlert, setAdminAlertSender } from '../../src/app/notify';
+import { istDate, setClockForTests } from '../../src/app/time';
+import { seedAppData } from '../../src/app/seed/seedAppData';
+import { AppSettings } from '../../src/app/models/AppSettings';
+
+useTestDb();
+
+const tue = '2026-11-24';
+const server = express().use(express.json()).use('/api/app/v1', appRouter()).use('/api/app-admin', appAdminRouter());
+
+let adminToken = '';
+let workerToken = '';
+const workers: Record<string, string> = {};
+let alerts: AdminAlert[] = [];
+let phone = '9876543210';
+
+const app = (method: 'get' | 'post' | 'put' | 'delete', path: string, body?: object) =>
+  request(server)[method](`/api/app/v1${path}`).set('Authorization', `Bearer dev:${phone}`).send(body);
+const adm = (method: 'get' | 'post' | 'put' | 'delete', path: string, body?: object, token = adminToken) =>
+  request(server)[method](`/api/app-admin${path}`).set('Authorization', `Bearer ${token}`).send(body);
+
+const customer = async (p: string, pin?: { lat: number; lng: number }) => {
+  phone = p;
+  const res = await app('post', '/addresses', {
+    flat: 'B-12',
+    building: `Tower ${p.slice(-2)}`,
+    area: 'Pocket C, Janakpuri',
+    pincode: '110058',
+    ...(pin ? { pin: { ...pin, source: 'gps' } } : {}),
+  });
+  return res.body.id as string;
+};
+const req = (addressId: string, start = '09:00', extra: object = {}) => ({
+  serviceId: 'wash-full',
+  car: { type: 'hatchback', model: 'Swift' },
+  slot: { date: tue, start },
+  addressId,
+  ...extra,
+});
+const book = async (addressId: string, start = '09:00') => {
+  const res = await app('post', '/bookings', req(addressId, start));
+  if (res.status !== 201) throw new Error(JSON.stringify(res.body));
+  return res.body.booking;
+};
+
+beforeEach(async () => {
+  setClockForTests(() => istDate('2026-11-23', 600));
+  setAdminAlertSender((a) => {
+    alerts.push(a);
+  });
+  alerts = [];
+  phone = '9876543210';
+  await seedAppData();
+  const a = await User.create({ name: 'Owner', email: 'owner@test.invalid', password: 'x', role: 'admin', company: 'Both', phone: '9000000009' });
+  adminToken = jwt.sign({ id: String(a._id) }, process.env.JWT_SECRET!);
+  const team: Array<[string, 'CleanCruisers' | 'Both', string, { lat: number; lng: number }]> = [
+    ['w1', 'CleanCruisers', 'Tuesday', { lat: 28.62, lng: 77.08 }],
+    ['w2', 'CleanCruisers', 'Wednesday', { lat: 28.7, lng: 77.2 }], // ~14 km from Janakpuri
+    ['w3', 'CleanCruisers', 'Thursday', { lat: 28.63, lng: 77.09 }], // ~1.5 km
+    ['w4', 'Both', 'Friday', { lat: 28.45, lng: 77.5 }], // ~45 km
+    ['w5', 'Both', 'Monday', { lat: 28.66, lng: 77.15 }],
+  ];
+  for (const [id, company, off, home] of team) {
+    const u = await User.create({
+      name: `Worker ${id}`,
+      email: `${id}@test.invalid`,
+      password: 'x',
+      role: 'worker',
+      company,
+      phone: '9000000000',
+      weeklyHoliday: off,
+      homeLocation: { address: '', ...home },
+    });
+    workers[id] = String(u._id);
+  }
+  workerToken = jwt.sign({ id: workers.w2 }, process.env.JWT_SECRET!);
+});
+
+afterAll(() => {
+  setClockForTests(null);
+  setAdminAlertSender(null);
+});
+
+describe('admin login', () => {
+  it('only admins can use it', async () => {
+    expect((await request(server).get('/api/app-admin/inbox')).status).toBe(401);
+    expect((await adm('get', '/inbox', undefined, workerToken)).status).toBe(403);
+    expect((await adm('get', '/inbox')).status).toBe(200);
+  });
+});
+
+describe('Inbox and one-tap Confirm (G1, G2)', () => {
+  it('a new request alerts the admin, shows in the Inbox and leaves it once confirmed', async () => {
+    const b = await book(await customer('9876543210', { lat: 28.6219, lng: 77.0878 }));
+    expect(alerts.map((a) => a.type)).toEqual(['APP_REQUEST']);
+    expect(alerts[0].message).not.toContain('9876543210');
+
+    const inbox = (await adm('get', '/inbox')).body.items;
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].kind).toBe('newRequest');
+    expect(inbox[0].booking).toMatchObject({ ref: b.ref, phone: '9876543210', firstBooking: true, overdue: false, waitingMinutes: 0 });
+    expect(inbox[0].booking.mapUrl).toContain('28.6219');
+
+    const confirmed = (await adm('post', `/bookings/${b.ref}/confirm`)).body.booking;
+    expect(confirmed.status).toBe('confirmed');
+    expect(confirmed.workerName).toBe('Worker w3'); // nearest home
+    expect((await adm('get', '/inbox/count')).body.count).toBe(0);
+  });
+
+  it('worker options: free ones first, nearest first, far legs flagged', async () => {
+    const b = await book(await customer('9876543210', { lat: 28.6219, lng: 77.0878 }));
+    const opts = (await adm('get', `/bookings/${b.ref}/workers`)).body.workers;
+    expect(opts.map((o: { name: string }) => o.name)).toEqual(['Worker w3', 'Worker w5', 'Worker w2', 'Worker w4']);
+    expect(opts[0]).toMatchObject({ fits: true, from: 'home', overLimit: false });
+    expect(opts[3].overLimit).toBe(true);
+  });
+
+  it('the admin can pick another worker; a busy one is refused', async () => {
+    const b1 = await book(await customer('9000000001'));
+    await adm('post', `/bookings/${b1.ref}/confirm`, { workerId: workers.w4 });
+    expect((await Job.findOne({ 'app.ref': b1.ref }).lean())?.workerId?.toString()).toBe(workers.w4);
+
+    const b2 = await book(await customer('9000000002'));
+    const busy = await adm('post', `/bookings/${b2.ref}/confirm`, { workerId: workers.w4 });
+    expect(busy.status).toBe(409);
+    expect(busy.body.message).toBe('That worker is not free for this job');
+  });
+
+  it('the next free times are offered in one tap', async () => {
+    const b = await book(await customer('9876543210'));
+    const slots = (await adm('get', `/bookings/${b.ref}/free-slots`)).body.slots;
+    expect(slots).toHaveLength(3);
+    const offered = await adm('post', `/bookings/${b.ref}/offer-time`, { slot: slots[1], reason: 'noWorker' });
+    expect(offered.body.booking.status).toBe('rescheduleNeeded');
+  });
+
+  it('turning down a request needs a reason the customer sees', async () => {
+    const b = await book(await customer('9876543210'));
+    expect((await adm('post', `/bookings/${b.ref}/reject`, { reason: ' ' })).status).toBe(409);
+    const r = await adm('post', `/bookings/${b.ref}/reject`, { reason: 'Fully booked that day' });
+    expect(r.body.booking).toMatchObject({ status: 'unableToServe', statusNote: 'Fully booked that day' });
+  });
+});
+
+describe('customer requests are one tap too (G3)', () => {
+  it('a cancel request shows the fee and is approved in one tap', async () => {
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    await app('post', `/bookings/${b.ref}/cancel`, { reason: 'Plans changed' });
+    expect(alerts.map((a) => a.type)).toEqual(['APP_REQUEST', 'APP_CUSTOMER_REQUEST']);
+    const item = (await adm('get', '/inbox')).body.items[0];
+    expect(item.kind).toBe('customerRequest');
+    expect(item.booking.openRequest).toMatchObject({ kind: 'cancel', reason: 'Plans changed', fee: 0 });
+    const done = await adm('post', `/bookings/${b.ref}/approve-request`);
+    expect(done.body.booking.status).toBe('cancelled');
+  });
+
+  it('declining a request sends a message to the customer', async () => {
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    await app('post', `/bookings/${b.ref}/change-time`, { slot: { date: '2026-11-25', start: '11:00' } });
+    await adm('post', `/bookings/${b.ref}/decline-request`, { message: 'Sorry, that day is full.' });
+    const seen = (await app('get', `/bookings/${b.ref}`)).body.booking;
+    expect(seen).toMatchObject({ status: 'confirmed', openRequest: null, teamMessage: 'Sorry, that day is full.' });
+  });
+
+  it('a worker who drops out puts the job back in the Inbox', async () => {
+    const b = await book(await customer('9876543210'));
+    const c = (await adm('post', `/bookings/${b.ref}/confirm`)).body.booking;
+    await adm('post', `/workers/${c.workerId}/unavailable`, { date: tue });
+    const item = (await adm('get', '/inbox')).body.items[0];
+    expect(item.kind).toBe('reassign');
+    const again = (await adm('post', `/bookings/${b.ref}/confirm`)).body.booking;
+    expect(again.workerId).not.toBe(c.workerId);
+  });
+});
+
+describe('phone bookings', () => {
+  it('same prices and capacity; the customer sees it in the app', async () => {
+    const res = await adm('post', '/phone-bookings', {
+      phone: '9811100000',
+      name: 'Asha',
+      serviceId: 'wash-full',
+      car: { type: 'sedan', model: 'City' },
+      slot: { date: tue, start: '10:00' },
+      address: { flat: '7', area: 'Rajouri Garden', pincode: '110027' },
+      confirmNow: true,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.booking).toMatchObject({ status: 'confirmed', customerName: 'Asha' });
+    expect(res.body.booking.bill.total).toBe(499);
+    expect(alerts).toEqual([]);
+    phone = '9811100000';
+    const mine = (await app('get', '/bookings?scope=upcoming')).body.bookings;
+    expect(mine).toHaveLength(1);
+    expect(mine[0].history[0].note).toBe('Booked with the team on the phone');
+    expect((await app('get', '/me')).body.isFirstBooking).toBe(false);
+  });
+
+  it('a full time is refused with other times', async () => {
+    for (const p of ['9000000001', '9000000002', '9000000003', '9000000004']) await book(await customer(p));
+    const res = await adm('post', '/phone-bookings', {
+      phone: '9811100000',
+      name: 'Asha',
+      serviceId: 'wash-full',
+      car: { type: 'hatchback', model: '' },
+      slot: { date: tue, start: '09:00' },
+      address: { flat: '7', area: 'Rajouri Garden', pincode: '110027' },
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SLOT_TAKEN');
+    expect(res.body.details.alternatives.length).toBeGreaterThan(0);
+  });
+});
+
+describe('catalog, coupons and settings', () => {
+  it('a new price reaches the app at once', async () => {
+    const before = (await request(server).get('/api/app/v1/config')).body.catalogVersion;
+    const cat = (await adm('get', '/catalog')).body;
+    expect(cat.services[0].materialCost).toBe(60); // admin sees costs
+    const prices = { hatchback: 499, sedan: 549, suv: 599, luxury: 599 };
+    expect((await adm('put', '/catalog/services/wash-full', { prices })).status).toBe(200);
+    expect((await request(server).get('/api/app/v1/config')).body.catalogVersion).not.toBe(before);
+    const a = await customer('9876543210');
+    expect((await app('post', '/quote', req(a))).body.quote.bill.subtotal).toBe(499);
+    expect((await adm('put', '/catalog/services/wash-full', { prices: { ...prices, suv: -1 } })).status).toBe(409);
+  });
+
+  it('a switched-off service can’t be booked', async () => {
+    await adm('put', '/catalog/services/wash-full', { active: false });
+    const a = await customer('9876543210');
+    expect((await app('post', '/bookings', req(a))).body.error.code).toBe('INVALID_INPUT');
+  });
+
+  it('coupons: create, use count, pause', async () => {
+    const made = await adm('post', '/coupons', { code: 'diwali75', title: 'Diwali offer', flatOff: 75, minBill: 449 });
+    expect(made.body.coupon.code).toBe('DIWALI75');
+    expect((await adm('post', '/coupons', { code: 'DIWALI75', title: 'x', flatOff: 1 })).status).toBe(409);
+    const offers = (await request(server).get('/api/app/v1/offers')).body.offers;
+    expect(offers.map((o: { code: string }) => o.code)).toContain('DIWALI75');
+
+    const a = await customer('9876543210');
+    await app('post', '/bookings', req(a, '09:00', { couponCode: 'DIWALI75' }));
+    const list = (await adm('get', '/coupons')).body.coupons;
+    expect(list.find((c: { code: string }) => c.code === 'DIWALI75').uses).toBe(1);
+
+    await adm('put', '/coupons/DIWALI75', { active: false });
+    phone = '9000000001';
+    const a2 = await customer('9000000001');
+    expect((await app('post', '/quote', req(a2, '09:00', { couponCode: 'DIWALI75' }))).body.quote.coupon.reason).toBe('This offer has ended');
+  });
+
+  it('settings are checked before saving', async () => {
+    expect((await adm('put', '/settings', { pendingLimit: 3, gstin: '07AABCC1234D1Z5' })).status).toBe(200);
+    expect((await AppSettings.findOne({ settingsId: 'app' }).lean())?.pendingLimit).toBe(3);
+    expect((await adm('put', '/settings', { open: 1200 })).body.message).toBe('Opening time must be before closing time');
+    expect((await adm('put', '/settings', { gstin: 'abc' })).status).toBe(409);
+    expect((await adm('put', '/settings', { coveredPincodePrefixes: ['110', 'x'] })).status).toBe(409);
+  });
+
+  it('closed days: close and reopen', async () => {
+    await adm('post', '/closed-days', { date: tue, reason: 'Diwali' });
+    const a = await customer('9876543210');
+    expect((await app('get', `/availability?serviceId=wash-full&car=hatchback&date=${tue}`)).body.closedReason).toBe('Diwali');
+    expect((await adm('delete', `/closed-days/${tue}`)).body.days).toEqual([]);
+    expect((await app('post', '/bookings', req(a))).status).toBe(201);
+  });
+
+  it('goodwill credit reaches the wallet', async () => {
+    await customer('9876543210');
+    await adm('post', '/goodwill', { phone: '9876543210', amount: 100, reason: 'Late arrival' });
+    expect((await app('get', '/wallet')).body.balance).toBe(100);
+  });
+});

@@ -30,7 +30,9 @@ import {
   MessageSquare,
   Database,
   ShieldCheck,
-  Package
+  Package,
+  Inbox,
+  Tags
 } from 'lucide-react';
 
 interface AdminLayoutProps {
@@ -107,6 +109,28 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     };
   }, []);
 
+  // CleanCruisers app Inbox count (badge)
+  const [appInboxCount, setAppInboxCount] = useState(0);
+  useEffect(() => {
+    const loadCount = () =>
+      api
+        .get('/app-admin/inbox/count')
+        .then((r) => setAppInboxCount(r.data.count ?? 0))
+        .catch(() => {});
+    loadCount();
+    const t = setInterval(loadCount, 60000);
+    const onSocket = (e: any) => {
+      if (String(e.detail?.type ?? '').startsWith('APP_')) loadCount();
+    };
+    window.addEventListener('socket-update', onSocket);
+    window.addEventListener('app-inbox-changed', loadCount);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('socket-update', onSocket);
+      window.removeEventListener('app-inbox-changed', loadCount);
+    };
+  }, []);
+
   const handleSnooze = (minutes = 30) => {
     const until = Date.now() + minutes * 60 * 1000;
     sessionStorage.setItem('shinestaff_material_alert_snoozed_until', String(until));
@@ -115,6 +139,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   const menuItems = [
+    { name: 'App Inbox', path: '/admin/app-inbox', icon: Inbox, color: 'text-emerald-500' },
     { name: 'Job Scheduling', path: '/admin/jobs', icon: Briefcase, color: 'text-orange-500' },
     { name: 'Operations HUD', path: '/admin/operations-hud', icon: Activity, color: 'text-rose-500' },
     { name: "Attendance", path: '/admin/attendance-logs', icon: CheckCircle2, color: 'text-emerald-500' },
@@ -130,6 +155,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     { name: 'Database Backup', path: '/admin/database-backup', icon: Database, color: 'text-indigo-600' },
     { name: 'Log Daily Clean Job', path: '/admin/log-daily-jobs', icon: ClipboardList, color: 'text-sky-500' },
     { name: 'Audit Log', path: '/admin/audit-log', icon: History, color: 'text-fuchsia-500' },
+    { name: 'App Catalog & Rules', path: '/admin/app-catalog', icon: Tags, color: 'text-emerald-600' },
     { name: 'Company Settings', path: '/admin/settings', icon: SettingsIcon, color: 'text-slate-500' }
   ];
 
@@ -182,6 +208,11 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                 )}
                 <Icon className={`h-4 w-4 transition-transform ${active ? 'text-white' : `${item.color} group-hover:scale-110`}`} />
                 <span className="flex-1 text-left">{item.name}</span>
+                {item.path === '/admin/app-inbox' && appInboxCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500 text-white shadow-xs">
+                    {appInboxCount}
+                  </span>
+                )}
                 {item.path === '/admin/materials' && pendingMaterialRequests.length > 0 && (
                   <span className="ml-auto px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white shadow-xs animate-pulse">
                     {pendingMaterialRequests.length}
@@ -241,6 +272,11 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                 )}
                 <Icon className={`h-4.5 w-4.5 transition-transform ${active ? 'text-white' : `${item.color} group-hover:scale-110`}`} />
                 <span className="flex-1 text-left">{item.name}</span>
+                {item.path === '/admin/app-inbox' && appInboxCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500 text-white shadow-xs">
+                    {appInboxCount}
+                  </span>
+                )}
                 {item.path === '/admin/materials' && pendingMaterialRequests.length > 0 && (
                   <span className="ml-auto px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white shadow-xs animate-pulse">
                     {pendingMaterialRequests.length}

@@ -68,6 +68,7 @@ import {
   withDayLock,
 } from './common';
 import { loadDay, planSettings } from './day';
+import { alertAdmins } from '../notify';
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 
@@ -627,7 +628,12 @@ const pendingRequests = async (phone: string) =>
   (await appJobs({ 'app.phone': phone }).lean()).filter((j) => appState(j) === 'requested');
 
 /** Creates the request (contract 5 `POST /bookings`). */
-export const createBooking = async (phone: string, r: BookingIn, opts: { planForPurchase?: PlanSub } = {}) => {
+export const createBooking = async (
+  phone: string,
+  r: BookingIn,
+  /** byAdmin: a phone booking typed in by the team (no pending limit, no 2-hour lead, no alert). */
+  opts: { planForPurchase?: PlanSub; byAdmin?: string } = {}
+) => {
   const s = await settings();
   const existing = await ownByClientRef(phone, r.clientRef);
   if (existing) return bookingView(existing, s);
@@ -639,7 +645,7 @@ export const createBooking = async (phone: string, r: BookingIn, opts: { planFor
   if (address.coverage === 'notCovered') throw new ApiError(ApiCode.notCovered, "We don't serve this area yet.");
   const plan = opts.planForPurchase ?? (r.planId ? await usablePlan(phone, r.planId, r) : null);
   const pending = await pendingRequests(phone);
-  if (pending.length >= s.pendingLimit) {
+  if (!opts.byAdmin && pending.length >= s.pendingLimit) {
     throw new ApiError(ApiCode.pendingLimit, `You already have ${pending.length} bookings waiting for confirmation.`, {
       pending: pending.map((j) => j.app!.ref),
     });
@@ -651,7 +657,7 @@ export const createBooking = async (phone: string, r: BookingIn, opts: { planFor
 
   return withDayLock(day, async () => {
     const onGrid = (r.slot.start - s.firstArrival) % s.slotStep === 0;
-    const earliest = day === todayKey() ? nowMinute() + s.minLeadMinutes : 0;
+    const earliest = day === todayKey() ? nowMinute() + (opts.byAdmin ? 0 : s.minLeadMinutes) : 0;
     const usable = inWindow(s, day) && (await closedReason(day)) === null && onGrid && r.slot.start >= earliest;
     const fit = usable
       ? fitInfo(planSettings(s), await loadDay(s, day), r.slot.start, duration, detailing)
@@ -716,7 +722,7 @@ export const createBooking = async (phone: string, r: BookingIn, opts: { planFor
         unableToServe: false,
       },
     });
-    logNote(job, 'Request sent', 'app', 'requested');
+    logNote(job, opts.byAdmin ? 'Booked with the team on the phone' : 'Request sent', opts.byAdmin ?? 'app', 'requested');
     try {
       await job.save();
     } catch (e) {
@@ -745,6 +751,7 @@ export const createBooking = async (phone: string, r: BookingIn, opts: { planFor
         await saveJob(otherDoc);
       }
     }
+    if (!opts.byAdmin) alertAdmins({ type: 'APP_REQUEST', ref, message: `New app booking ${ref}: ${day} ${clockLabel(r.slot.start)}` });
     return bookingView(job, s);
   });
 };
@@ -809,6 +816,7 @@ export const cancel = async (phone: string, ref: string, reason: string | null) 
   } else if (state === 'confirmed') {
     a.openRequest = { kind: 'cancel', reason, slot: null, at: isoIst(now()), fee: feeIfCancelledNow(s, j) };
     logNote(j, 'Cancellation requested');
+    alertAdmins({ type: 'APP_CUSTOMER_REQUEST', ref: a.ref, message: `Customer wants to cancel ${a.ref}` });
   } else {
     throw notAllowed(j);
   }
@@ -827,6 +835,7 @@ export const changeTime = async (phone: string, ref: string, slot: { date: strin
   if (!open) throw await slotTaken(s, slot.date, Boolean(a.detailing), a.durationMinutes, j.id);
   a.openRequest = { kind: 'changeTime', reason: null, slot: { date: slot.date, start: hhmm(slot.start) }, at: isoIst(now()), fee: 0 };
   logNote(j, 'New time requested');
+  alertAdmins({ type: 'APP_CUSTOMER_REQUEST', ref: a.ref, message: `Customer asked to move ${a.ref} to ${slot.date} ${clockLabel(slot.start)}` });
   await saveJob(j);
   return bookingView(j, s);
 };
@@ -859,6 +868,7 @@ export const acceptOffer = async (phone: string, ref: string) => {
     setState(j, 'confirmed', 'New time accepted');
     await saveJob(j);
     await queueMessage(phone, 'booking_confirmed', `Confirmed: ${day} ${clockLabel(start)} (${a.ref})`, j._id);
+    alertAdmins({ type: 'APP_OFFER_ANSWER', ref: a.ref, message: `Customer took the offered time for ${a.ref}` });
     return bookingView(j, s);
   });
 };
@@ -869,6 +879,7 @@ export const declineOffer = async (phone: string, ref: string) => {
   if (!j.app!.offer) throw notAllowed(j);
   j.app!.offer = null;
   logNote(j, 'Offered time declined', 'app', 'rescheduleNeeded');
+  alertAdmins({ type: 'APP_OFFER_ANSWER', ref, message: `Customer declined the offered time for ${ref}` });
   // Still needs another time: keep it as 'pick another time'.
   j.status = 'pending_reschedule';
   await saveJob(j);
@@ -882,6 +893,7 @@ export const keepAsPlanned = async (phone: string, ref: string) => {
   if (a.offer?.reason !== 'rain' || a.openRequest) throw notAllowed(j);
   a.openRequest = { kind: 'keepAsPlanned', reason: 'Covered parking', slot: null, at: isoIst(now()), fee: 0 };
   logNote(j, 'Asked to keep the wash: covered parking');
+  alertAdmins({ type: 'APP_OFFER_ANSWER', ref: a.ref, message: `Covered parking: keep the wash for ${a.ref}?` });
   await saveJob(j);
   return bookingView(j, s);
 };
