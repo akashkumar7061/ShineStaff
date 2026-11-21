@@ -22,3 +22,20 @@ export const alertAdmins = (a: AdminAlert): void => {
   if (!sender) return;
   Promise.resolve(sender(a)).catch((e) => console.error('[app api] admin alert failed:', (e as Error).message));
 };
+
+// ── Worker alerts ─────────────────────────────────────────────────────────────
+// Tells the assigned worker when the customer answers something that changes
+// their job (for example accepts the new car size, so work can start).
+
+let workerSender: ((workerId: string, message: string, jobId: string) => void | Promise<void>) | null = null;
+
+export const setWorkerAlertSender = (fn: typeof workerSender): void => {
+  workerSender = fn;
+};
+
+export const alertWorker = (workerId: string | null | undefined, message: string, jobId: string): void => {
+  if (!workerSender || !workerId) return;
+  Promise.resolve(workerSender(workerId, message, jobId)).catch((e) =>
+    console.error('[app api] worker alert failed:', (e as Error).message)
+  );
+};

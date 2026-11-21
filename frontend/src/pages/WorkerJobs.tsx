@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import CameraCapture from '../components/CameraCapture';
+import AppJobPanel from '../components/AppJobPanel';
 import GPSAddress from '../components/GPSAddress';
 import { Link } from 'react-router-dom';
 import { getJobMapUrl, openJobLocationInMaps } from '../utils/mapUtils';
@@ -100,7 +101,7 @@ const WorkerJobs: React.FC = () => {
 
   // Shutter control
   const [cameraActive, setCameraActive] = useState(false);
-  const [cameraType, setCameraType] = useState<'before' | 'after'>('before');
+  const [cameraType, setCameraType] = useState<'before' | 'after' | 'missed'>('before');
 
   // Temporary snaps inside form
   const [tempBeforePhoto, setTempBeforePhoto] = useState<string | null>(null);
@@ -349,7 +350,7 @@ const WorkerJobs: React.FC = () => {
   };
 
   // Direct Camera Trigger: Immediately hides worksheet and launches camera
-  const startDirectCamera = (type: 'before' | 'after', idx: number = 0) => {
+  const startDirectCamera = (type: 'before' | 'after' | 'missed', idx: number = 0) => {
     setActiveAfterPhotoIndex(idx);
     setCameraType(type);
     setCameraActive(true);
@@ -413,6 +414,20 @@ const WorkerJobs: React.FC = () => {
     setCameraActive(false);
     if (!selectedJob) return;
 
+    // App booking: photo at the address when the customer isn't there (H9).
+    if (cameraType === 'missed') {
+      const jobId = selectedJob._id;
+      api
+        .post(`/app-worker/jobs/${jobId}/customer-not-available`, { photoDataUrl: dataUrl, location: coords })
+        .then(() => {
+          alert('Marked: customer not available. The office and the customer have been told.');
+          setSelectedJob(null);
+          fetchJobs();
+        })
+        .catch((err) => alert(err.response?.data?.message || 'Could not save. Please try again.'));
+      return;
+    }
+
     if (cameraType === 'before') {
       const prevPhoto = tempBeforePhoto;
       setTempBeforePhoto(dataUrl);
@@ -446,6 +461,14 @@ const WorkerJobs: React.FC = () => {
         fetchJobs();
       }).catch((err) => {
         console.error('Failed to sync before photo in background:', err);
+        // The server refused the start (for example an app booking waiting for
+        // the customer to accept a new car size): undo and say why.
+        if (err.response?.status === 409 || err.response?.status === 400) {
+          setTempBeforePhoto(prevPhoto);
+          setShowAfterPhotoPrompt(false);
+          setSelectedJob((prev: any) => prev ? ({ ...prev, status: selectedJob.status, beforePhoto: selectedJob.beforePhoto }) : prev);
+          alert(err.response?.data?.message || 'Could not start this job.');
+        }
       }).finally(() => {
         setIsUploadingBefore(false);
       });
@@ -1294,6 +1317,17 @@ const WorkerJobs: React.FC = () => {
                 </div>
               </div>
 
+                {selectedJob.source === 'app' && selectedJob.app && (
+                  <AppJobPanel
+                    job={selectedJob}
+                    onTakeMissedPhoto={() => startDirectCamera('missed')}
+                    onChanged={(job) => {
+                      if (job) setSelectedJob((prev: any) => (prev ? { ...prev, ...job, workerId: prev.workerId } : prev));
+                      fetchJobs();
+                    }}
+                  />
+                )}
+
                 {/* Before Photo Box */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1541,7 +1575,7 @@ const WorkerJobs: React.FC = () => {
               </div>
 
               {/* Form Input fields (Visible only when in started/pending state for modifications) */}
-              {selectedJob.status !== 'completed' && selectedJob.status !== 'cancelled' ? (
+              {selectedJob.status !== 'completed' && selectedJob.status !== 'cancelled' && selectedJob.status !== 'missed' ? (
                 <div className="space-y-4 border-t border-slate-100 dark:border-slate-800 pt-4">
                   
 
@@ -1662,7 +1696,8 @@ const WorkerJobs: React.FC = () => {
                     )}
                   </button>
 
-                  {/* Worker Option to Cancel Job with Mandatory Reason */}
+                  {/* Worker Option to Cancel Job with Mandatory Reason (not for app bookings, H8) */}
+                  {selectedJob.source !== 'app' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1678,6 +1713,7 @@ const WorkerJobs: React.FC = () => {
                     <span>✕</span>
                     <span>Cancel Clean Booking</span>
                   </button>
+                  )}
 
                   {/* Bottom Back Button */}
                   <button

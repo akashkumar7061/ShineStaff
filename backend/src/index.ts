@@ -14,9 +14,10 @@ import { checkSecrets } from './config/secrets';
 import { seedAppData } from './app/seed/seedAppData';
 import { appRouter } from './app/routes';
 import { appAdminRouter } from './app/adminRoutes';
+import { appWorkerRouter } from './app/workerRoutes';
 import { checkAppAuth } from './app/auth';
-import { setAdminAlertSender } from './app/notify';
-import { sendPushToAdmins } from './utils/push';
+import { setAdminAlertSender, setWorkerAlertSender } from './app/notify';
+import { sendPushToAdmins, sendPushNotification } from './utils/push';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -70,6 +71,10 @@ setAdminAlertSender(async (a) => {
   const admins = await User.find({ role: 'admin' }).select('_id').lean();
   for (const ad of admins) io.to(String(ad._id)).emit('adminNotification', { type: a.type, message: a.message, ref: a.ref });
   await sendPushToAdmins('CleanCruisers app', a.message, '/admin/app-inbox');
+});
+setWorkerAlertSender(async (workerId, message, jobId) => {
+  io.to(workerId).emit('notification', { type: 'APP_JOB_UPDATE', message, jobId });
+  await sendPushNotification(workerId, 'CleanCruisers job update', message, `/worker/jobs?startJobId=${jobId}`);
 });
 
 // Socket connection logic
@@ -152,6 +157,8 @@ app.use('/api/material-requests', materialRoutes);
 app.use('/api/app/v1', appRouter());
 // Admin side of the customer app: Inbox, Confirm, catalog, coupons, app settings.
 app.use('/api/app-admin', appAdminRouter());
+// Worker actions on customer-app jobs: on the way, customer not available, car size.
+app.use('/api/app-worker', appWorkerRouter());
 
 // Base route
 app.get('/', (req, res) => {

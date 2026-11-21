@@ -280,15 +280,30 @@ const nextInvoiceNumber = async (): Promise<string> => {
 
 /** Complete + payment: GST invoice, cashback, referral, plan, late fee. */
 export const complete = async (ref: string, method: 'cash' | 'upi' = 'cash', by = 'worker') => {
-  const s = await settings();
   const j = await jobByRef(ref);
-  const a = j.app!;
   if (appState(j) !== 'inService') throw wrongState(j);
+  await completionEffects(j, method, by);
+  return bookingView(j, await settings());
+};
+
+/**
+ * Everything that happens when an app job is done, whichever screen marked
+ * it (this API, the worker's "Submit Completed Cleanup" or the admin's
+ * manual complete): customer history, payment, GST invoice number, late fee
+ * cleared, cashback, referral reward, plan start, WhatsApp. Runs once.
+ */
+export const completionEffects = async (j: JobDoc, method: 'cash' | 'upi' | null, by: string): Promise<void> => {
+  const s = await settings();
+  const a = j.app!;
+  if (a.invoice) return; // already done
+  const ref = a.ref;
   const firstDone = !(await Job.exists({ source: 'app', 'app.phone': a.phone, status: 'completed', _id: { $ne: j._id } }));
   setState(j, 'completed', 'Completed', by);
-  j.completedAt = now();
-  j.paymentStatus = 'received';
-  j.paymentMode = method === 'upi' ? 'upi_online' : 'cash';
+  j.completedAt = j.completedAt ?? now();
+  if (method) {
+    j.paymentStatus = 'received';
+    j.paymentMode = method === 'upi' ? 'upi_online' : 'cash';
+  }
   const number = await nextInvoiceNumber();
   // The PDF is served from this path once S5 adds the invoice generator.
   a.invoice = { number, url: `${process.env.PUBLIC_BASE_URL ?? ''}/api/app/v1/bookings/${a.ref}/invoice.pdf` };
@@ -318,7 +333,26 @@ export const complete = async (ref: string, method: 'cash' | 'upi' = 'cash', by 
     }
   }
   await queueMessage(a.phone, 'invoice', `Thank you! GST invoice ${number} for ${a.ref}. You earned ₹${cashback} CleanCredit.`, j._id);
-  return bookingView(j, s);
+};
+
+/**
+ * The team cancels a booking from ShineStaff's own job screens (not a
+ * customer request): no fee, credit and coupon come back, the customer is told.
+ */
+export const teamCancel = async (j: JobDoc, reason: string, by = 'admin'): Promise<void> => {
+  const s = await settings();
+  const a = j.app!;
+  if (!isUpcoming(appState(j))) throw wrongState(j);
+  a.offer = null;
+  a.openRequest = null;
+  a.pendingChange = null;
+  a.teamMessage = reason;
+  await returnCredit(s, j);
+  await releaseCoupon(j);
+  j.cancelReason = reason;
+  setState(j, 'cancelled', `Cancelled by the team: ${reason}`, by);
+  await saveJob(j);
+  await queueMessage(a.phone, 'booking_cancelled', `Your CleanCruisers booking ${a.ref} was cancelled by our team: ${reason}`, j._id);
 };
 
 /** H9: customer not available. First time free, then the fee on the next booking. */

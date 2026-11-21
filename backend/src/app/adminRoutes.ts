@@ -29,7 +29,14 @@ const run =
       .then((body) => {
         if (audit) {
           const a = audit(r);
-          logAudit(r, { action: a.action, entityType: 'AppBooking', entityId: String(r.params.ref ?? ''), summary: a.summary });
+          const p = r.params;
+          const created = (body as { booking?: { ref?: string } } | undefined)?.booking?.ref;
+          logAudit(r, {
+            action: a.action,
+            entityType: p.ref || created ? 'AppBooking' : 'AppSettings',
+            entityId: String(p.ref || created || p.id || p.code || p.date || str(r.body?.date) || str(r.body?.phone) || 'app'),
+            summary: a.summary,
+          });
         }
         if (body === undefined) res.status(204).end();
         else res.json(body);

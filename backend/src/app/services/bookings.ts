@@ -68,7 +68,7 @@ import {
   withDayLock,
 } from './common';
 import { loadDay, planSettings } from './day';
-import { alertAdmins } from '../notify';
+import { alertAdmins, alertWorker } from '../notify';
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 
@@ -683,7 +683,7 @@ export const createBooking = async (
       clientName: customer.name || 'App customer',
       clientPhone: phone,
       address: address.line,
-      locationName: address.area,
+      locationName: address.landmark ? `near ${address.landmark.replace(/^near\s+/i, '')}` : '',
       price: p.bill.total,
       date: day,
       timeSlot: staffSlot(r.slot.start, end),
@@ -695,6 +695,7 @@ export const createBooking = async (
       pincode: address.pincode,
       notes: r.notes,
       source: 'app',
+      visitId: ref,
       clientRef: r.clientRef ?? undefined,
       app: {
         ref,
@@ -798,6 +799,8 @@ export const placeJob = (s: IAppSettings, j: JobDoc, day: string, start: number,
   a.startMinute = start;
   a.lunchPause = paused;
   j.timeSlot = staffSlot(start, readyAt(s, start, a.durationMinutes, paused));
+  // A new worker (or a new day) gets ShineStaff's usual worker alert again.
+  if (String(j.workerId ?? '') !== String(workerId ?? '') || j.isModified('date')) j.notificationSentAt = undefined;
   j.workerId = (workerId ?? undefined) as never;
 };
 
@@ -923,6 +926,7 @@ export const acceptChange = async (phone: string, ref: string, changeId: string)
   j.estimatedDuration = `${a.durationMinutes} min`;
   logNote(j, 'New car size accepted');
   await saveJob(j);
+  alertWorker(j.workerId ? String(j.workerId) : null, `${a.ref}: customer accepted the new car size (₹${c.newBill.total}). You can start.`, j.id);
   return bookingView(j, s);
 };
 
@@ -934,7 +938,10 @@ export const rejectChange = async (phone: string, ref: string, changeId: string)
   await returnCredit(s, j);
   await releaseCoupon(j);
   setState(j, 'cancelled', 'Cancelled: car size didn’t match, no fee');
+  const worker = j.workerId ? String(j.workerId) : null;
   await saveJob(j);
+  alertWorker(worker, `${ref}: customer said no to the new car size. Booking cancelled, no work needed.`, j.id);
+  alertAdmins({ type: 'APP_CUSTOMER_REQUEST', ref, message: `${ref}: customer refused the new car size; booking cancelled` });
   return bookingView(j, s);
 };
 
