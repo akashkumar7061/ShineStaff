@@ -14,6 +14,17 @@ import Settings from '../models/Settings';
 import { resolveLocationInput, isValidIndiaCoord } from '../services/googleMapsService';
 import { getIO } from '../index';
 
+/** Skills a worker can have. 'detailing': the customer app gives detailing
+ *  bookings only to these workers. */
+const KNOWN_SKILLS = ['detailing'];
+
+/** The known skills in [v] (a list from the form), or undefined when not sent. */
+const cleanSkills = (v: unknown): string[] | undefined => {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => typeof x === 'string' && KNOWN_SKILLS.includes(x)))];
+};
+
 export const getWorkers = async (req: Request, res: Response) => {
   try {
     const { company, status } = req.query;
@@ -107,6 +118,7 @@ export const addWorker = async (req: Request, res: Response) => {
       monthlySalary,
       company,
       weeklyHoliday,
+      skills,
       photoDataUrl
     } = req.body;
 
@@ -153,6 +165,7 @@ export const addWorker = async (req: Request, res: Response) => {
         dailySalary: Number(dailySalary) || Number((Number(monthlySalary || 0) / 30).toFixed(2)),
         monthlySalary: Number(monthlySalary) || Number((Number(dailySalary || 0) * 30).toFixed(2)),
         weeklyHoliday: weeklyHoliday || 'None',
+        skills: cleanSkills(skills) ?? [],
         photo: photoUrl,
         status: 'active',
         joiningDate: new Date()
@@ -184,6 +197,7 @@ export const addWorker = async (req: Request, res: Response) => {
       company,
       weeklyHoliday,
       status,
+      skills,
       photoDataUrl
     } = req.body;
 
@@ -203,6 +217,10 @@ export const addWorker = async (req: Request, res: Response) => {
       worker.address = address !== undefined ? address : worker.address;
       if (weeklyHoliday !== undefined) {
         worker.weeklyHoliday = weeklyHoliday;
+      }
+      const newSkills = cleanSkills(skills);
+      if (newSkills !== undefined) {
+        worker.skills = newSkills;
       }
       if (homeLocation !== undefined) {
         const settings = await Settings.findOne({ settingsId: 'global' });

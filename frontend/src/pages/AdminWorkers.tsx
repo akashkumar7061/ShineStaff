@@ -52,6 +52,8 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
   const [monthlySalary, setMonthlySalary] = useState('');
   const [company, setCompany] = useState<'SofaShine' | 'CleanCruisers' | 'Both'>('SofaShine');
   const [weeklyHoliday, setWeeklyHoliday] = useState<string>('None');
+  // Detailing skill: the CleanCruisers app gives detailing bookings only to these workers.
+  const [detailing, setDetailing] = useState(false);
   const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [homeAddress, setHomeAddress] = useState('');
   const [homeLat, setHomeLat] = useState<string>('');
@@ -113,6 +115,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
         monthlySalary: Number(monthlySalary) || 0,
         company,
         weeklyHoliday,
+        skills: detailing ? ['detailing'] : [],
         photoDataUrl
       });
       alert('Worker added successfully!');
@@ -144,6 +147,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
         monthlySalary: Number(monthlySalary) || 0,
         company,
         weeklyHoliday,
+        skills: detailing ? ['detailing'] : [],
         photoDataUrl
       });
       alert('Worker details updated successfully!');
@@ -155,6 +159,17 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
       }));
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to edit worker');
+    }
+  };
+
+  const handleQuickToggleDetailing = async (worker: any) => {
+    const has = (worker.skills || []).includes('detailing');
+    const skills = has ? (worker.skills || []).filter((s: string) => s !== 'detailing') : [...(worker.skills || []), 'detailing'];
+    try {
+      await api.put(`/workers/${worker._id}`, { skills });
+      setWorkers(prev => prev.map(w => w._id === worker._id ? { ...w, skills } : w));
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update the detailing skill');
     }
   };
 
@@ -241,6 +256,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
     setMonthlySalary(worker.monthlySalary ? worker.monthlySalary.toString() : '');
     setCompany(worker.company);
     setWeeklyHoliday(worker.weeklyHoliday || 'None');
+    setDetailing((worker.skills || []).includes('detailing'));
     setPhotoDataUrl(worker.photo || '');
     setEditModalOpen(true);
   };
@@ -260,6 +276,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
     setMonthlySalary('');
     setCompany('SofaShine');
     setWeeklyHoliday('None');
+    setDetailing(false);
     setPhotoDataUrl('');
   };
 
@@ -341,6 +358,22 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                       <span className="inline-block text-[9px] font-bold bg-secondary/15 text-secondary px-2.5 py-0.5 rounded-full uppercase">
                         {worker.company}
                       </span>
+                      {worker.company !== 'SofaShine' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickToggleDetailing(worker)}
+                          aria-pressed={(worker.skills || []).includes('detailing')}
+                          aria-label={`Detailing worker: ${worker.name}`}
+                          title="The CleanCruisers app gives detailing bookings only to detailing workers"
+                          className={`mt-1.5 block text-[9px] font-bold px-2.5 py-0.5 rounded-full uppercase border cursor-pointer ${
+                            (worker.skills || []).includes('detailing')
+                              ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
+                              : 'bg-transparent text-slate-400 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {(worker.skills || []).includes('detailing') ? '✓ Detailing' : '+ Detailing'}
+                        </button>
+                      )}
                     </td>
 
                     {/* Salary rates */}
@@ -518,6 +551,18 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                   </select>
                 </div>
               </div>
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={detailing}
+                  onChange={(e) => setDetailing(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-600"
+                />
+                <span>
+                  <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">Does detailing (polish, wax, dry cleaning)</span>
+                  <span className="block text-[10px] text-slate-400 mt-0.5">The CleanCruisers app gives detailing bookings only to workers ticked here.</span>
+                </span>
+              </label>
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-450 uppercase mb-1.5">Aadhaar Card Number</label>
@@ -637,6 +682,18 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                   </select>
                 </div>
               </div>
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={detailing}
+                  onChange={(e) => setDetailing(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-600"
+                />
+                <span>
+                  <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">Does detailing (polish, wax, dry cleaning)</span>
+                  <span className="block text-[10px] text-slate-400 mt-0.5">The CleanCruisers app gives detailing bookings only to workers ticked here.</span>
+                </span>
+              </label>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
