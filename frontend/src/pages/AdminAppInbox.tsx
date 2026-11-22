@@ -16,6 +16,7 @@ import {
   XCircle,
   CalendarClock,
   UserCog,
+  UserX,
   PhoneCall,
   X,
   AlertTriangle,
@@ -565,6 +566,119 @@ const PhoneBooking: React.FC<{ onClose: () => void; onDone: (msg: string) => voi
   );
 };
 
+// ── A worker can't come (G4) ──────────────────────────────────────────────────
+
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const WorkerOff: React.FC<{ onClose: () => void; onDone: (msg: string) => void }> = ({ onClose, onDone }) => {
+  const [workers, setWorkers] = useState<any[]>([]);
+  const [workerId, setWorkerId] = useState('');
+  const [date, setDate] = useState(todayKey());
+  const [reason, setReason] = useState('Sick');
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .get('/workers?company=CleanCruisers&status=active')
+      .then((r) => setWorkers((r.data || []).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))))
+      .catch((e) => setError(errMsg(e)));
+  }, []);
+
+  const name = workers.find((w) => w._id === workerId)?.name ?? 'The worker';
+
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.post(`/app-admin/workers/${workerId}/unavailable`, { date, reason });
+      const { moved = [], inProgress = [], otherJobs = 0 } = r.data || {};
+      const parts = [`${name} is off on ${dayLabel(date)}.`];
+      parts.push(
+        moved.length
+          ? `${moved.length} app booking${moved.length > 1 ? 's' : ''} moved to "Needs a new worker" below; the customers still see Confirmed.`
+          : 'No app bookings to move.'
+      );
+      if (inProgress.length) parts.push(`Already on the way or started: ${inProgress.join(', ')}. Call these customers.`);
+      if (otherJobs) parts.push(`${otherJobs} job${otherJobs > 1 ? 's' : ''} made in ShineStaff stay${otherJobs > 1 ? '' : 's'} with ${name}: move ${otherJobs > 1 ? 'them' : 'it'} in Job Scheduling.`);
+      onDone(parts.join(' '));
+      onClose();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs';
+  const label = 'block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1';
+
+  return (
+    <div className="glass-card p-5 space-y-4" role="region" aria-label="A worker can't come">
+      <div className="flex items-center gap-2">
+        <UserX className="h-4 w-4 text-rose-500" />
+        <h3 className="text-sm font-bold text-slate-800 dark:text-white">A worker can’t come</h3>
+        <button onClick={onClose} className="ml-auto text-slate-400" aria-label="Close">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <p className="text-xs text-slate-500">
+        Sick, bike broke down, family emergency. Marks one day of leave and puts their confirmed app bookings that day back in the Inbox for a
+        new worker. Customers keep seeing “Confirmed”.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block">
+          <span className={label}>Worker</span>
+          <select className={input} value={workerId} onChange={(e) => { setWorkerId(e.target.value); setSure(false); }}>
+            <option value="">Pick a worker</option>
+            {workers.map((w) => (
+              <option key={w._id} value={w._id}>
+                {w.name} ({w.company})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={label}>Day</span>
+          <input type="date" className={input} value={date} min={todayKey()} onChange={(e) => { setDate(e.target.value); setSure(false); }} />
+        </label>
+        <label className="block">
+          <span className={label}>Reason (staff only)</span>
+          <input className={input} value={reason} maxLength={80} onChange={(e) => setReason(e.target.value)} />
+        </label>
+      </div>
+      {error && <div className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-600">{error}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {!sure ? (
+          <button
+            disabled={!workerId || !date}
+            onClick={() => setSure(true)}
+            className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+          >
+            Mark off and move their jobs
+          </button>
+        ) : (
+          <>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {name} off on {dayLabel(date)}?
+            </span>
+            <button disabled={busy} onClick={submit} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+              Yes, mark off
+            </button>
+            <button disabled={busy} onClick={() => setSure(false)} className="rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-500">
+              Back
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 const AdminAppInbox: React.FC = () => {
@@ -572,6 +686,7 @@ const AdminAppInbox: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [offOpen, setOffOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | Kind>('all');
 
   const load = useCallback(async () => {
@@ -618,7 +733,14 @@ const AdminAppInbox: React.FC = () => {
             CleanCruisers app bookings and customer requests that need a decision. The app promises a reply within 2 working hours.
           </p>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            onClick={() => setOffOpen((v) => !v)}
+            aria-expanded={offOpen}
+            className="rounded-xl border border-rose-300 dark:border-rose-900/60 px-4 py-2.5 text-xs font-bold text-rose-600 flex items-center gap-2"
+          >
+            <UserX className="h-4 w-4" /> Worker can’t come
+          </button>
           <button onClick={() => setPhoneOpen(true)} className="btn-blue-gradient rounded-xl px-4 py-2.5 text-xs font-bold text-white flex items-center gap-2">
             <PhoneCall className="h-4 w-4" /> New phone booking
           </button>
@@ -627,6 +749,8 @@ const AdminAppInbox: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {offOpen && <WorkerOff onClose={() => setOffOpen(false)} onDone={done} />}
 
       {notice && (
         <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">

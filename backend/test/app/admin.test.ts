@@ -13,6 +13,7 @@ import request from 'supertest';
 import { useTestDb } from '../helpers/db';
 import User from '../../src/models/User';
 import Job from '../../src/models/Job';
+import Leave from '../../src/models/Leave';
 import { appRouter } from '../../src/app/routes';
 import { appAdminRouter } from '../../src/app/adminRoutes';
 import { AdminAlert, setAdminAlertSender } from '../../src/app/notify';
@@ -287,5 +288,35 @@ describe('catalog, coupons and settings', () => {
     await customer('9876543210');
     await adm('post', '/goodwill', { phone: '9876543210', amount: 100, reason: 'Late arrival' });
     expect((await app('get', '/wallet')).body.balance).toBe(100);
+  });
+});
+
+describe('a worker can’t come (G4)', () => {
+  it('confirmed jobs go back to the Inbox; jobs under way and ShineStaff jobs are reported', async () => {
+    const b1 = await book(await customer('9000000001'), '09:00');
+    await adm('post', `/bookings/${b1.ref}/confirm`, { workerId: workers.w3 });
+    const b2 = await book(await customer('9000000002'), '13:00');
+    await adm('post', `/bookings/${b2.ref}/confirm`, { workerId: workers.w3 });
+    await Job.updateOne({ 'app.ref': b2.ref }, { $set: { status: 'on_the_way' } });
+    await Job.create({
+      title: 'Sofa cleaning', company: 'SofaShine', workerId: workers.w3, clientName: 'x', clientPhone: '9000099999',
+      date: tue, timeSlot: '04:00 PM - 05:00 PM', status: 'pending',
+    });
+
+    const r = await adm('post', `/workers/${workers.w3}/unavailable`, { date: tue, reason: 'Fever' });
+    expect(r.body).toEqual({ moved: [b1.ref], inProgress: [b2.ref], otherJobs: 1 });
+    const kinds = (await adm('get', '/inbox')).body.items.map((i: { kind: string; booking: { ref: string } }) => [i.kind, i.booking.ref]);
+    expect(kinds).toContainEqual(['reassign', b1.ref]);
+
+    // Marking the same day again adds no second leave.
+    await adm('post', `/workers/${workers.w3}/unavailable`, { date: tue });
+    expect(await Leave.countDocuments({ workerId: workers.w3 })).toBe(1);
+  });
+
+  it('only for workers', async () => {
+    const owner = await User.findOne({ role: 'admin' }).lean();
+    const r = await adm('post', `/workers/${owner!._id}/unavailable`, { date: tue });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toBe('Worker not found');
   });
 });

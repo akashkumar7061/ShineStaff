@@ -194,7 +194,7 @@ export const appAdminRouter = (): Router => {
   r.post(
     '/workers/:id/unavailable',
     run(
-      async (req) => ({ moved: await admin.workerUnavailable(req.params.id, str(req.body?.date), str(req.body?.reason) || undefined) }),
+      async (req) => admin.workerUnavailable(req.params.id, str(req.body?.date), str(req.body?.reason).trim() || undefined),
       (req) => ({ action: 'APP_WORKER_UNAVAILABLE', summary: `Marked worker unavailable on ${str(req.body?.date)}` })
     )
   );

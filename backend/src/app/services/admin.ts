@@ -492,20 +492,48 @@ export const declineRequest = async (ref: string, message: string, by = 'admin')
  * Worker sick or vehicle broken (G4, H8): records a day of leave and marks
  * their app jobs that day for a new worker. Customers keep seeing Confirmed.
  */
-export const workerUnavailable = async (workerId: string, day: string, reason = 'Unavailable (marked by admin)') => {
+export const workerUnavailable = async (
+  workerId: string,
+  day: string,
+  reason = 'Unavailable (marked by admin)'
+): Promise<{ moved: string[]; inProgress: string[]; otherJobs: number }> => {
   if (!mongoose.isValidObjectId(workerId) || !isDateKey(day)) throw new AdminError('Pick a worker and a day');
-  await Leave.create({ workerId, startDate: istDate(day), endDate: istDate(day), reason, status: 'approved' });
+  const worker = await User.findOne({ _id: workerId, role: 'worker' }).select('_id').lean();
+  if (!worker) throw new AdminError('Worker not found');
+  // One day of leave, unless an approved leave already covers it.
+  const covering = await Leave.findOne({
+    workerId,
+    status: 'approved',
+    startDate: { $lte: istDate(day, 23 * 60 + 59) },
+    endDate: { $gte: istDate(day) },
+  }).lean();
+  if (!covering) await Leave.create({ workerId, startDate: istDate(day), endDate: istDate(day), reason, status: 'approved' });
+
   const moved: string[] = [];
+  const inProgress: string[] = [];
   const jobs = await Job.find({ source: 'app', workerId, date: day });
   for (const j of jobs) {
-    if (!isUpcoming(appState(j))) continue;
+    const state = appState(j);
+    if (state === 'onTheWay' || state === 'inService') {
+      // Already under way: the office sorts these out by phone.
+      inProgress.push(j.app!.ref);
+      continue;
+    }
+    if (state !== 'confirmed') continue;
     j.workerId = undefined as never;
     j.app!.needsReassign = true;
     j.timeline = [...(j.timeline ?? []), { status: j.status, timestamp: now(), remarks: 'Worker unavailable: needs a new worker', updatedBy: 'admin' }];
     await saveJob(j);
     moved.push(j.app!.ref);
   }
-  return moved;
+  // Jobs made in ShineStaff stay with the worker; the admin moves them in Job Scheduling.
+  const otherJobs = await Job.countDocuments({
+    workerId,
+    date: day,
+    source: { $ne: 'app' },
+    status: { $in: ['pending', 'accepted', 'on_the_way', 'started', 'rescheduled'] },
+  });
+  return { moved, inProgress, otherJobs };
 };
 
 export const closeDay = async (day: string, reason: string, by = 'admin'): Promise<void> => {

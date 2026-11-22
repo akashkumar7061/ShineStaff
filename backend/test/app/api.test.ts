@@ -584,7 +584,7 @@ describe('after booking (contract section 6)', () => {
     const b = await book(req(await customer('9876543210')));
     await admin.confirm(b.ref);
     const first = (await admin.workerOf(b.ref))!;
-    expect(await admin.workerUnavailable(first, tue)).toEqual([b.ref]);
+    expect((await admin.workerUnavailable(first, tue)).moved).toEqual([b.ref]);
     expect((await ok('get', `/bookings/${b.ref}`)).booking.status).toBe('confirmed');
     await admin.confirm(b.ref);
     expect(await admin.workerOf(b.ref)).not.toBe(first);
