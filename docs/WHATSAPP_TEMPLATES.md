@@ -22,6 +22,7 @@ For every template:
 | `cc_booking_cancelled` | none | Your CleanCruisers booking {{1}} was cancelled by our team: {{2}}. Any CleanCredit used has been returned. | CC-7K4Q2X9M · Water supply problem in the area |
 | `cc_invoice` | **Document** (PDF) | Thank you for choosing CleanCruisers! Your GST invoice {{1}} for booking {{2}} is attached. Amount ₹{{3}}. You earned ₹{{4}} CleanCredit for your next wash. | CC/26-27/000001 · CC-7K4Q2X9M · 449 · 22 |
 | `cc_plan_ending` | none | Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left. Renew in the CleanCruisers app to keep your price. | Complete Care · Wed, 23 Dec · 1 |
+| `cc_team_update` | none | Update on your CleanCruisers booking {{1}}: {{2}} | CC-7K4Q2X9M · Our expert is running about 20 minutes late for your 9:00 AM wash. Sorry for the wait. |
 | `cc_admin_alert` | none | CleanCruisers app: {{1}}. Open the App Inbox in ShineStaff. | New app booking CC-7K4Q2X9M: 2026-11-24 9:00 AM |
 
 `cc_admin_alert` goes only to the admin alert phone set in ShineStaff → Company Settings.

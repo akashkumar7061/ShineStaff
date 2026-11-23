@@ -16,6 +16,7 @@ import { CarType } from '../models/catalog';
 import { AppCustomer, ClosedDay, PlanSubscription } from '../models/customer';
 import { AdminError } from '../errors';
 import { CAR_NAMES } from '../rules/pricing';
+import { renderMessage } from '../messageTemplates';
 import { invoiceUrl } from '../invoice/invoice';
 import { interval, overlaps, plan as planDay } from '../rules/planner';
 import { addDays, clockLabel, dayLabel, hhmm, isDateKey, istDate, isoIst, now, parseStaffSlot, timeRangeLabel } from '../time';
@@ -249,7 +250,11 @@ export const rain = async (ref: string, slot: { date: string; start: number }, b
       await sub.save();
     }
   }
-  return offerTime(ref, slot, 'rain', 'Rain expected. Is your car in covered parking?', by);
+  const tpl = s.messageTemplates?.find((t) => t.kind === 'rain');
+  const text = tpl
+    ? renderMessage(tpl.text, await templateValues(j))
+    : 'Rain expected. Is your car in covered parking?';
+  return offerTime(ref, slot, 'rain', text, by);
 };
 
 export const onTheWay = async (ref: string, by = 'worker') => {
@@ -389,6 +394,7 @@ export const reject = async (ref: string, reason: string, by = 'admin') => {
   await releaseCoupon(j);
   setState(j, 'unableToServe', reason, by);
   await saveJob(j);
+  await queueMessage(a.phone, 'team_message', [a.ref, reason.replace(/\s+/g, ' ').trim()], j._id);
   return bookingView(j, s);
 };
 
@@ -477,6 +483,31 @@ export const approveRequest = async (ref: string, by = 'admin') => {
 };
 
 /** Declines the open request with a message to the customer. */
+/** {name} {ref} {day} {time} of a booking, for message templates. */
+export const templateValues = async (j: JobDoc) => {
+  const a = j.app!;
+  const c = await AppCustomer.findOne({ phone: a.phone }).select('name').lean();
+  return { name: c?.name ?? '', ref: a.ref, day: dayLabel(j.date!), time: clockLabel(a.startMinute) };
+};
+
+/**
+ * A message from the team (G5): shown on the booking in the app and sent on
+ * WhatsApp ("Update on your booking"). For running late, rain or anything else.
+ */
+export const messageCustomer = async (ref: string, text: string, by = 'admin', whatsapp = true) => {
+  const msg = text.replace(/\s+/g, ' ').trim();
+  if (!msg) throw new AdminError('Write the message');
+  if (msg.length > 300) throw new AdminError('Keep the message under 300 letters');
+  const s = await settings();
+  const j = await jobByRef(ref);
+  const a = j.app!;
+  a.teamMessage = msg;
+  logNote(j, msg, by);
+  await saveJob(j);
+  if (whatsapp) await queueMessage(a.phone, 'team_message', [a.ref, msg], j._id);
+  return bookingView(j, s);
+};
+
 export const declineRequest = async (ref: string, message: string, by = 'admin') => {
   const s = await settings();
   const j = await jobByRef(ref);
@@ -485,6 +516,7 @@ export const declineRequest = async (ref: string, message: string, by = 'admin')
   j.app!.teamMessage = message;
   logNote(j, message, by);
   await saveJob(j);
+  await queueMessage(j.app!.phone, 'team_message', [j.app!.ref, message.replace(/\s+/g, ' ').trim()], j._id);
   return bookingView(j, s);
 };
 

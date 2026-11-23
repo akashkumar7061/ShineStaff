@@ -144,6 +144,16 @@ export const appAdminRouter = (): Router => {
     )
   );
   r.post(
+    '/bookings/:ref/message',
+    run(
+      async (req) => {
+        await admin.messageCustomer(req.params.ref, str(req.body?.text), await who(req), req.body?.whatsapp !== false);
+        return { booking: await admin.bookingForAdmin(req.params.ref) };
+      },
+      (req) => ({ action: 'APP_CUSTOMER_MESSAGED', summary: `Sent a message on ${req.params.ref}` })
+    )
+  );
+  r.post(
     '/bookings/:ref/decline-request',
     run(
       async (req) => {

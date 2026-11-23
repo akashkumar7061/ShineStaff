@@ -7,6 +7,7 @@ import { CAR_TYPES, CatalogPlan, CatalogService } from '../models/catalog';
 import { ClosedDay, Coupon, CouponUse } from '../models/customer';
 import { AdminError } from '../errors';
 import { isDateKey, todayKey } from '../time';
+import { cleanTemplates } from '../messageTemplates';
 
 const bumpVersion = async (): Promise<void> => {
   await AppSettings.updateOne({ settingsId: 'app' }, { $set: { catalogVersion: new Date().toISOString() } }, { upsert: true });
@@ -212,6 +213,13 @@ export const updateAppSettings = async (body: Obj) => {
     if (body[k] === undefined) continue;
     if (typeof body[k] !== 'string' || (body[k] as string).length > 300) throw new AdminError(`${k}: text too long`);
     set[k] = (body[k] as string).trim();
+  }
+  if (body.messageTemplates !== undefined) {
+    try {
+      set.messageTemplates = cleanTemplates(body.messageTemplates);
+    } catch (e) {
+      throw new AdminError((e as Error).message);
+    }
   }
   for (const k of LIST_FIELDS) {
     if (body[k] === undefined) continue;

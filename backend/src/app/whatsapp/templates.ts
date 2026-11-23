@@ -52,6 +52,11 @@ export const TEMPLATES = {
     about: 'Monthly plan ends in 3 days',
     body: 'Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left. Renew in the CleanCruisers app to keep your price.',
   },
+  team_message: {
+    meta: 'cc_team_update',
+    about: 'Message from the team',
+    body: 'Update on your CleanCruisers booking {{1}}: {{2}}',
+  },
   admin_alert: {
     meta: 'cc_admin_alert',
     about: 'Alert to the admin phone',

@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import MessageComposer, { valuesFor } from '../components/MessageComposer';
 import api from '../utils/api';
 import {
   Inbox,
@@ -17,6 +18,7 @@ import {
   CalendarClock,
   UserCog,
   UserX,
+  MessageSquare,
   PhoneCall,
   X,
   AlertTriangle,
@@ -52,12 +54,6 @@ const KIND_LABEL: Record<Kind, string> = {
   carSizeWaiting: 'Car size: no answer',
 };
 
-const REJECT_REASONS = [
-  'Sorry, we are fully booked at that time.',
-  'Sorry, we don’t serve this area yet.',
-  'Sorry, we can’t service this car type.',
-];
-
 const errMsg = (e: any) => e?.response?.data?.message || 'Something went wrong. Please try again.';
 
 const dayLabel = (key: string) =>
@@ -79,7 +75,8 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
   const [workers, setWorkers] = useState<WorkerOption[] | null>(null);
   const [showWorkers, setShowWorkers] = useState(false);
   const [slots, setSlots] = useState<Slot[] | null>(null);
-  const [showReject, setShowReject] = useState(false);
+  // Which message box is open: turn down, decline a request, or a free message.
+  const [composer, setComposer] = useState<null | 'reject' | 'decline' | 'message'>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -128,16 +125,11 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
       `Offered ${dayLabel(s.date)} ${s.label} for ${b.ref}.`
     );
 
-  const reject = (reason: string) =>
-    act(() => api.post(`/app-admin/bookings/${b.ref}/reject`, { reason }), `${b.ref} turned down.`);
 
   const approve = () => act(() => api.post(`/app-admin/bookings/${b.ref}/approve-request`), `Request on ${b.ref} approved.`);
 
-  const decline = () => {
-    const message = window.prompt('Message for the customer (shown in the app):', 'Sorry, we can’t do that change.');
-    if (!message) return;
-    act(() => api.post(`/app-admin/bookings/${b.ref}/decline-request`, { message }), `Request on ${b.ref} declined.`);
-  };
+  const values = valuesFor({ ref: b.ref, name: b.customerName, date: b.slot.date, start: b.slot.start });
+  const toggle = (c: 'reject' | 'decline' | 'message') => setComposer((v) => (v === c ? null : c));
 
   const best = workers?.find((w) => w.fits);
   const req = b.openRequest;
@@ -297,7 +289,12 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
               <CheckCircle2 className="h-4 w-4" />
               {req?.kind === 'cancel' ? (req.fee > 0 ? `Approve cancel (+${rupees(req.fee)} fee)` : 'Approve cancel') : 'Approve'}
             </button>
-            <button disabled={busy} onClick={decline} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-xs font-semibold">
+            <button
+              disabled={busy}
+              onClick={() => toggle('decline')}
+              aria-expanded={composer === 'decline'}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-xs font-semibold"
+            >
               Decline
             </button>
           </>
@@ -316,12 +313,22 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
         {(kind === 'newRequest' || kind === 'needsNewTime') && (
           <button
             disabled={busy}
-            onClick={() => setShowReject((v) => !v)}
+            onClick={() => toggle('reject')}
+            aria-expanded={composer === 'reject'}
             className="rounded-xl px-4 py-2.5 text-xs font-semibold text-red-600 flex items-center gap-1.5"
           >
             <XCircle className="h-3.5 w-3.5" /> Turn down
           </button>
         )}
+
+        <button
+          disabled={busy}
+          onClick={() => toggle('message')}
+          aria-expanded={composer === 'message'}
+          className="rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-500 flex items-center gap-1.5"
+        >
+          <MessageSquare className="h-3.5 w-3.5" /> Message customer
+        </button>
       </div>
 
       {/* Other workers */}
@@ -367,26 +374,41 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
         </div>
       )}
 
-      {/* Turn-down reasons */}
-      {showReject && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-500">The customer sees:</span>
-          {REJECT_REASONS.map((r) => (
-            <button key={r} disabled={busy} onClick={() => reject(r)} className="rounded-full border border-red-300 px-3 py-1.5 text-red-600 hover:bg-red-500/10">
-              {r}
-            </button>
-          ))}
-          <button
-            disabled={busy}
-            onClick={() => {
-              const r = window.prompt('Reason shown to the customer:');
-              if (r) reject(r);
-            }}
-            className="rounded-full px-3 py-1.5 text-slate-500 underline"
-          >
-            Other…
-          </button>
-        </div>
+      {/* Message boxes: ready texts from App Catalog & Rules › Message templates */}
+      {composer === 'reject' && (
+        <MessageComposer
+          kinds={['reject']}
+          values={values}
+          sendLabel="Turn down"
+          danger
+          note="Shown on the booking in the app and sent on WhatsApp; the booking is closed."
+          send={(reason) => api.post(`/app-admin/bookings/${b.ref}/reject`, { reason })}
+          onDone={() => onDone(`${b.ref} turned down.`)}
+          onCancel={() => setComposer(null)}
+        />
+      )}
+      {composer === 'decline' && (
+        <MessageComposer
+          kinds={['decline']}
+          values={values}
+          sendLabel="Decline request"
+          note="Shown on the booking in the app and sent on WhatsApp; the booking stays as it was."
+          send={(message) => api.post(`/app-admin/bookings/${b.ref}/decline-request`, { message })}
+          onDone={() => onDone(`Request on ${b.ref} declined.`)}
+          onCancel={() => setComposer(null)}
+        />
+      )}
+      {composer === 'message' && (
+        <MessageComposer
+          kinds={['late', 'general', 'rain']}
+          values={values}
+          send={(text) => api.post(`/app-admin/bookings/${b.ref}/message`, { text })}
+          onDone={() => {
+            setComposer(null);
+            onDone(`Message sent for ${b.ref}.`);
+          }}
+          onCancel={() => setComposer(null)}
+        />
       )}
     </div>
   );

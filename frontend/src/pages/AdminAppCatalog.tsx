@@ -4,10 +4,11 @@
 
 import React, { useEffect, useState } from 'react';
 import api from '../utils/api';
-import { Tags, Save, Plus, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Tags, Save, Plus, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
+import { refreshTemplates, renderMessage } from '../components/MessageComposer';
 
 const CARS = ['hatchback', 'sedan', 'suv', 'luxury'] as const;
-type Tab = 'services' | 'plans' | 'coupons' | 'rules' | 'days' | 'goodwill' | 'messages';
+type Tab = 'services' | 'plans' | 'coupons' | 'rules' | 'templates' | 'days' | 'goodwill' | 'messages';
 
 const errMsg = (e: any) => e?.response?.data?.message || 'Something went wrong. Please try again.';
 const input = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs';
@@ -413,6 +414,100 @@ const Rules: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
   );
 };
 
+// ── Message templates (G5) ────────────────────────────────────────────────────
+
+const KINDS: Array<[string, string]> = [
+  ['reject', 'Turning down a booking'],
+  ['decline', 'Saying no to a change or cancel'],
+  ['late', 'Running late'],
+  ['rain', 'Rain'],
+  ['general', 'Any other update'],
+];
+
+const SAMPLE = { name: 'Rahul', ref: 'CC-7K4Q2X9M', day: 'Tue, 24 Nov', time: '9:00 AM' };
+
+const Templates: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
+  const [list, setList] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/app-admin/settings').then((r) => setList(r.data.settings.messageTemplates ?? [])).catch(n.fail);
+  }, []);
+  if (!list) return <div className="animate-shimmer h-40 rounded-2xl" />;
+
+  const change = (i: number, k: string, v: string) => setList(list.map((t, j) => (j === i ? { ...t, [k]: v } : t)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.put('/app-admin/settings', { messageTemplates: list });
+      setList(r.data.settings.messageTemplates);
+      refreshTemplates();
+      n.ok('Message templates saved. The Inbox and the Day Board use them at once.');
+    } catch (e) {
+      n.fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="glass-card p-4 text-xs text-slate-500 space-y-1">
+        <p>
+          Ready messages the team picks in the App Inbox and on the Day Board, then can change before sending. Each message shows on the
+          customer’s booking in the app and goes on WhatsApp.
+        </p>
+        <p>
+          Filled in from the booking: <code className="font-mono">{'{name}'}</code> customer’s name, <code className="font-mono">{'{ref}'}</code>{' '}
+          booking ID, <code className="font-mono">{'{day}'}</code> e.g. Tue, 24 Nov, <code className="font-mono">{'{time}'}</code> e.g. 9:00 AM.
+          The rain message is the first one under Rain.
+        </p>
+      </div>
+      {KINDS.map(([kind, title]) => {
+        const rows = list.map((t, i) => ({ t, i })).filter((x) => x.t.kind === kind);
+        return (
+          <div key={kind} className="glass-card p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-800 dark:text-white">{title}</h3>
+              <button
+                type="button"
+                onClick={() => setList([...list, { id: '', kind, label: '', text: '' }])}
+                className="ml-auto text-xs font-semibold text-secondary flex items-center gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add
+              </button>
+            </div>
+            {rows.length === 0 && <div className="text-xs text-slate-400">None yet.</div>}
+            {rows.map(({ t, i }) => (
+              <div key={i} className="grid gap-2 sm:grid-cols-[180px_1fr_auto] items-start border-t border-slate-100 dark:border-slate-800 pt-3">
+                <label className="block">
+                  <span className={label}>Name (team only)</span>
+                  <input className={input} value={t.label} maxLength={60} onChange={(e) => change(i, 'label', e.target.value)} />
+                </label>
+                <label className="block min-w-0">
+                  <span className={label}>Message</span>
+                  <textarea className={input} rows={2} maxLength={300} value={t.text} onChange={(e) => change(i, 'text', e.target.value)} />
+                  <span className="block text-[10px] text-slate-400 mt-1">Customer sees: “{renderMessage(t.text, SAMPLE)}”</span>
+                </label>
+                <button
+                  type="button"
+                  aria-label={`Delete ${t.label || 'this message'}`}
+                  onClick={() => setList(list.filter((_, j) => j !== i))}
+                  className="mt-5 rounded-lg p-2 text-slate-400 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <button disabled={busy} onClick={save} className="btn-blue-gradient rounded-lg px-4 py-2 text-xs font-bold text-white flex items-center gap-1 disabled:opacity-50">
+        <Save className="h-3.5 w-3.5" /> Save message templates
+      </button>
+    </div>
+  );
+};
+
 // ── Closed days and goodwill ──────────────────────────────────────────────────
 
 const Days: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
@@ -624,6 +719,7 @@ const TABS: Array<[Tab, string]> = [
   ['plans', 'Monthly plans'],
   ['coupons', 'Coupons'],
   ['rules', 'App rules'],
+  ['templates', 'Message templates'],
   ['days', 'Closed days'],
   ['goodwill', 'Goodwill credit'],
   ['messages', 'WhatsApp messages'],
@@ -664,6 +760,7 @@ const AdminAppCatalog: React.FC = () => {
       {tab === 'plans' && catalog && catalog.plans.map((p) => <PlanRow key={p.planId} p={p} onSaved={(m) => (n.ok(m), load())} onError={n.fail} />)}
       {tab === 'coupons' && <Coupons n={n} />}
       {tab === 'rules' && <Rules n={n} />}
+      {tab === 'templates' && <Templates n={n} />}
       {tab === 'days' && <Days n={n} />}
       {tab === 'goodwill' && <Goodwill n={n} />}
       {tab === 'messages' && <Messages n={n} />}

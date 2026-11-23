@@ -5,6 +5,7 @@
 // the seed and is meant to be edited from the admin screens.
 
 import mongoose, { Schema, Document } from 'mongoose';
+import { DEFAULT_TEMPLATES, MessageTemplate, TEMPLATE_KINDS } from '../messageTemplates';
 
 export interface IAppSettings extends Document {
   settingsId: string;
@@ -59,6 +60,8 @@ export interface IAppSettings extends Document {
   invoiceSeq: number;
   catalogVersion: string;
   minAppVersion: string;
+  // Ready texts the team sends to customers (G5); see ../messageTemplates.ts.
+  messageTemplates: MessageTemplate[];
 }
 
 const n = (def: number) => ({ type: Number, default: def });
@@ -108,6 +111,10 @@ const AppSettingsSchema = new Schema<IAppSettings>(
     invoiceSeq: n(0),
     catalogVersion: { type: String, default: '' },
     minAppVersion: { type: String, default: '1.0.0' },
+    messageTemplates: {
+      type: [{ _id: false, id: String, kind: { type: String, enum: TEMPLATE_KINDS }, label: String, text: String }],
+      default: () => DEFAULT_TEMPLATES.map((t) => ({ ...t })),
+    },
   },
   { timestamps: true }
 );

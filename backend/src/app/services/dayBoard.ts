@@ -7,6 +7,7 @@ import Settings from '../../models/Settings';
 import User from '../../models/User';
 import Leave from '../../models/Leave';
 import { AdminError } from '../errors';
+import { AppCustomer } from '../models/customer';
 import { readyAt } from '../rules/planner';
 import { addDays, ist, istDate, isDateKey, now, parseStaffSlot, WEEKDAY_NAMES, weekdayOf } from '../time';
 import { appState, AppState } from './common';
@@ -18,6 +19,7 @@ export interface BoardJob {
   jobId: string;
   ref: string | null; // app booking ref; null for jobs made in ShineStaff
   title: string;
+  customerName: string; // app bookings: for message templates ({name})
   company: string;
   area: string;
   start: number; // minutes after midnight
@@ -37,7 +39,14 @@ const ACTIVE = ['pending', 'accepted', 'on_the_way', 'started', 'rescheduled', '
 export const isCovered = (parking: string | null | undefined): boolean =>
   /basement|stilt|covered/i.test(parking ?? '');
 
-const toBoardJob = (j: IJob & { _id: unknown }, lunch: number, today: string, nowMin: number, grace: number): BoardJob => {
+const toBoardJob = (
+  j: IJob & { _id: unknown },
+  lunch: number,
+  today: string,
+  nowMin: number,
+  grace: number,
+  names: Map<string, string>
+): BoardJob => {
   const a = j.app;
   const slot = parseStaffSlot(j.timeSlot);
   const start = a ? a.startMinute : slot?.start ?? 0;
@@ -47,6 +56,7 @@ const toBoardJob = (j: IJob & { _id: unknown }, lunch: number, today: string, no
     jobId: String(j._id),
     ref: a?.ref ?? null,
     title: j.title,
+    customerName: a ? names.get(a.phone) ?? '' : j.clientName ?? '',
     company: j.company,
     area: a?.address?.area ?? j.locationName ?? '',
     start,
@@ -70,7 +80,10 @@ export const dayBoard = async (day: string) => {
   const sorted = (xs: BoardJob[]) => xs.sort((p, q) => p.start - q.start);
 
   const jobs = await Job.find({ date: day, status: { $in: [...ACTIVE, 'pending_reschedule', 'postponed'] } }).lean();
-  const board = jobs.map((j) => ({ raw: j, b: toBoardJob(j as never, s.lunchMinutes, t.key, t.minute, grace) }));
+  const phones = [...new Set(jobs.map((j) => j.app?.phone).filter((p): p is string => Boolean(p)))];
+  const customers = await AppCustomer.find({ phone: { $in: phones } }).select('phone name').lean();
+  const names = new Map(customers.map((c) => [c.phone, c.name]));
+  const board = jobs.map((j) => ({ raw: j, b: toBoardJob(j as never, s.lunchMinutes, t.key, t.minute, grace, names) }));
 
   // Workers: who works today (CleanCruisers and shared), plus anyone else with a job that day.
   const working = await workersOn(day);

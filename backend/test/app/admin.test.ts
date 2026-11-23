@@ -14,6 +14,7 @@ import { useTestDb } from '../helpers/db';
 import User from '../../src/models/User';
 import Job from '../../src/models/Job';
 import Leave from '../../src/models/Leave';
+import { AppMessage } from '../../src/app/models/customer';
 import * as adminSvc from '../../src/app/services/admin';
 import Settings from '../../src/models/Settings';
 import { clearDistanceCacheForTests } from '../../src/app/services/distance';
@@ -383,5 +384,50 @@ describe('App Day Board (G4, G6)', () => {
     await adminSvc.complete(b3.ref, 'upi');
     const eod = (await adm('get', `/day?date=${mon}`)).body.endOfDay;
     expect(eod).toMatchObject({ completed: 1, upi: 449, cash: 0, unpaid: [], tomorrowWaiting: 1 });
+  });
+});
+
+describe('message templates (G5)', () => {
+  it('ready texts come with the settings and can be edited; bad ones are refused', async () => {
+    const t = (await adm('get', '/settings')).body.settings.messageTemplates;
+    expect(t.map((x: { kind: string }) => x.kind)).toEqual(expect.arrayContaining(['reject', 'decline', 'late', 'rain', 'general']));
+    const edited = [...t, { kind: 'late', label: 'Traffic', text: 'Stuck in traffic, about 30 minutes late for {time}.' }];
+    expect((await adm('put', '/settings', { messageTemplates: edited })).status).toBe(200);
+    expect((await adm('get', '/settings')).body.settings.messageTemplates.at(-1)).toMatchObject({ kind: 'late', label: 'Traffic' });
+    const bad = await adm('put', '/settings', { messageTemplates: [{ kind: 'late', label: 'x', text: '' }] });
+    expect(bad.status).toBe(409);
+  });
+
+  it('a message from the team shows on the booking and goes on WhatsApp', async () => {
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    const r = await adm('post', `/bookings/${b.ref}/message`, { text: 'Our expert is running about 20 minutes\nlate for your 9:00 AM wash.' });
+    expect(r.status).toBe(200);
+    const seen = (await app('get', `/bookings/${b.ref}`)).body.booking;
+    expect(seen.teamMessage).toBe('Our expert is running about 20 minutes late for your 9:00 AM wash.');
+    expect(seen.history.at(-1).note).toBe(seen.teamMessage);
+    const m = (await AppMessage.find({ template: 'team_message' }).lean())[0];
+    expect(m.params).toEqual([b.ref, seen.teamMessage]);
+    expect((await adm('post', `/bookings/${b.ref}/message`, { text: '  ' })).status).toBe(409);
+  });
+
+  it('rain uses the rain template, filled in', async () => {
+    const t = (await adm('get', '/settings')).body.settings.messageTemplates.map((x: { kind: string; text: string }) =>
+      x.kind === 'rain' ? { ...x, text: 'Baarish ho rahi hai on {day}, {name}. Covered parking?' } : x
+    );
+    await adm('put', '/settings', { messageTemplates: t });
+    phone = '9876543210';
+    await app('put', '/me', { name: 'Rahul' });
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    const slot = (await adm('get', `/bookings/${b.ref}/free-slots`)).body.slots[0];
+    await adm('post', `/bookings/${b.ref}/rain`, { slot });
+    expect((await app('get', `/bookings/${b.ref}`)).body.booking.teamMessage).toBe('Baarish ho rahi hai on Tue, 24 Nov, Rahul. Covered parking?');
+  });
+
+  it('turning down a booking also goes on WhatsApp', async () => {
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/reject`, { reason: 'Sorry, we are fully booked at that time.' });
+    expect((await AppMessage.findOne({ template: 'team_message' }).lean())?.params).toEqual([b.ref, 'Sorry, we are fully booked at that time.']);
   });
 });

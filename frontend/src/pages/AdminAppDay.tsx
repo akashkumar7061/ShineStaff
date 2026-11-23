@@ -5,12 +5,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../utils/api';
+import MessageComposer, { valuesFor } from '../components/MessageComposer';
 import { CalendarDays, ChevronLeft, ChevronRight, CloudRain, RefreshCw, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 
 interface BoardJob {
   jobId: string;
   ref: string | null;
   title: string;
+  customerName: string;
   company: string;
   area: string;
   start: number;
@@ -85,20 +87,37 @@ const statusText = (j: BoardJob, unassigned: boolean) =>
           : 'Needs a worker'
       : STATUS_LABEL[j.status] ?? j.status;
 
-const Block: React.FC<{ j: BoardJob; unassigned?: boolean }> = ({ j, unassigned = false }) => (
-  <div
-    className={`absolute top-1 bottom-1 rounded-lg border px-2 py-1 overflow-hidden text-[10px] leading-tight ${blockTone(j)} ${j.late ? 'ring-2 ring-red-500' : ''}`}
-    style={{ left: pct(j.start), width: `calc(${pct(j.end)} - ${pct(j.start)})` }}
-    title={`${j.ref ?? j.title} · ${clock(j.start)} – ${clock(j.end)} · ${statusText(j, unassigned)}`}
-  >
-    <div className="font-bold truncate">{j.ref ?? j.title}</div>
-    <div className="truncate opacity-80">
-      {clock(j.start)} · {statusText(j, unassigned)}
+const Block: React.FC<{ j: BoardJob; unassigned?: boolean; onPick?: (j: BoardJob) => void }> = ({ j, unassigned = false, onPick }) => {
+  const label = `${j.ref ?? j.title} · ${clock(j.start)} – ${clock(j.end)} · ${statusText(j, unassigned)}`;
+  const cls = `absolute top-1 bottom-1 rounded-lg border px-2 py-1 overflow-hidden text-left text-[10px] leading-tight ${blockTone(j)} ${j.late ? 'ring-2 ring-red-500' : ''}`;
+  const style = { left: pct(j.start), width: `calc(${pct(j.end)} - ${pct(j.start)})` };
+  const body = (
+    <>
+      <div className="font-bold truncate">{j.ref ?? j.title}</div>
+      <div className="truncate opacity-80">
+        {clock(j.start)} · {statusText(j, unassigned)}
+      </div>
+    </>
+  );
+  // App bookings open a message box (running late, an update); ShineStaff jobs are shown only.
+  return j.ref && onPick ? (
+    <button type="button" className={`${cls} cursor-pointer hover:brightness-95`} style={style} title={`${label} · click to message the customer`} aria-label={`${label}. Message the customer`} onClick={() => onPick(j)}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls} style={style} title={label}>
+      {body}
     </div>
-  </div>
-);
+  );
+};
 
-const Lane: React.FC<{ label: React.ReactNode; jobs: BoardJob[]; muted?: string | null; unassigned?: boolean }> = ({ label, jobs, muted, unassigned }) => (
+const Lane: React.FC<{ label: React.ReactNode; jobs: BoardJob[]; muted?: string | null; unassigned?: boolean; onPick?: (j: BoardJob) => void }> = ({
+  label,
+  jobs,
+  muted,
+  unassigned,
+  onPick,
+}) => (
   <div className="grid grid-cols-[140px_1fr] items-stretch border-t border-slate-100 dark:border-slate-800 min-h-[54px]">
     <div className="px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 flex flex-col justify-center">
       {label}
@@ -109,7 +128,7 @@ const Lane: React.FC<{ label: React.ReactNode; jobs: BoardJob[]; muted?: string 
         <div key={h} className="absolute top-0 bottom-0 border-l border-slate-100 dark:border-slate-800" style={{ left: pct(h) }} />
       ))}
       {jobs.map((j) => (
-        <Block key={j.jobId} j={j} unassigned={unassigned} />
+        <Block key={j.jobId} j={j} unassigned={unassigned} onPick={onPick} />
       ))}
     </div>
   </div>
@@ -136,6 +155,7 @@ const AdminAppDay: React.FC = () => {
   const [rainPick, setRainPick] = useState<Set<string>>(new Set());
   const [rainSure, setRainSure] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<BoardJob | null>(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -203,7 +223,7 @@ const AdminAppDay: React.FC = () => {
           <h2 className="text-xl font-bold tracking-tight text-slate-800 dark:text-white flex items-center gap-2">
             <CalendarDays className="h-5 w-5 text-secondary" /> App Day Board
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">Every worker’s day, bookings without a worker, late starts, rain and the day’s money.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Every worker’s day, bookings without a worker, late starts, rain and the day’s money. Click an app booking to message the customer.</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <button onClick={() => setDate(shift(date, -1))} className="rounded-lg border border-slate-300 dark:border-slate-700 p-2" aria-label="Previous day">
@@ -278,6 +298,7 @@ const AdminAppDay: React.FC = () => {
                 }
                 jobs={board.unassigned}
                 unassigned
+                onPick={setPicked}
               />
               {board.workers.map((w) => (
                 <Lane
@@ -290,6 +311,7 @@ const AdminAppDay: React.FC = () => {
                   }
                   jobs={w.jobs}
                   muted={w.off}
+                  onPick={setPicked}
                 />
               ))}
               {board.workers.length === 0 && <div className="px-3 py-6 text-xs text-slate-400 border-t border-slate-100 dark:border-slate-800">No workers or jobs on this day.</div>}
@@ -317,6 +339,30 @@ const AdminAppDay: React.FC = () => {
               Late: not started {`>`} grace time after the slot
             </span>
           </div>
+
+          {picked && (
+            <div className="glass-card p-5 space-y-3" role="region" aria-label={`Message for ${picked.ref}`}>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-800 dark:text-white">
+                  Message {picked.customerName || 'the customer'} · <span className="font-mono">{picked.ref}</span> · {clock(picked.start)}
+                </h3>
+                <button onClick={() => setPicked(null)} className="ml-auto text-slate-400" aria-label="Close">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <MessageComposer
+                key={picked.jobId}
+                kinds={['late', 'general', 'rain']}
+                values={valuesFor({ ref: picked.ref ?? '', name: picked.customerName, date: board.date, start: picked.start })}
+                send={(text) => api.post(`/app-admin/bookings/${picked.ref}/message`, { text })}
+                onDone={() => {
+                  setNotice(`Message sent for ${picked.ref}.`);
+                  setPicked(null);
+                }}
+                onCancel={() => setPicked(null)}
+              />
+            </div>
+          )}
 
           <div className="grid gap-4 lg:grid-cols-2">
             {/* Rain */}
