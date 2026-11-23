@@ -42,6 +42,7 @@ const AdminTravelExpenses = lazy(() => import('./pages/AdminTravelExpenses'));
 const AdminPaymentCollection = lazy(() => import('./pages/AdminPaymentCollection'));
 const AdminAppInbox = lazy(() => import('./pages/AdminAppInbox'));
 const AdminAppCatalog = lazy(() => import('./pages/AdminAppCatalog'));
+const AdminAppDay = lazy(() => import('./pages/AdminAppDay'));
 
 const PageLoader = () => (
   <div className="flex h-screen w-full items-center justify-center bg-slate-50 dark:bg-slate-950">
@@ -716,6 +717,16 @@ const App: React.FC = () => {
                   <ProtectedRoute allowedRole="admin">
                     <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
                       <AdminAppInbox />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/app-day"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
+                      <AdminAppDay />
                     </AdminLayout>
                   </ProtectedRoute>
                 }

@@ -9,6 +9,8 @@ import mongoose from 'mongoose';
 import Job, { IJob } from '../../models/Job';
 import Leave from '../../models/Leave';
 import User from '../../models/User';
+import Settings from '../../models/Settings';
+import { legKm } from './distance';
 import { AppSettings } from '../models/AppSettings';
 import { CarType } from '../models/catalog';
 import { AppCustomer, ClosedDay, PlanSubscription } from '../models/customer';
@@ -82,14 +84,6 @@ export const overdue = async (): Promise<string[]> => {
 
 // ── Suggested worker (G2) ─────────────────────────────────────────────────────
 
-const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }): number => {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 10) / 10;
-};
 
 const hasPoint = (p: unknown): p is { lat: number; lng: number } =>
   !!p && typeof (p as { lat?: unknown }).lat === 'number' && typeof (p as { lng?: unknown }).lng === 'number';
@@ -99,8 +93,10 @@ export interface WorkerOption {
   name: string;
   fits: boolean;
   jobsThatDay: number;
-  /** Straight-line km from the worker's previous job that day (or home); null without a map pin. */
+  /** Km from the worker's previous job that day (or home); null without a map pin. */
   km: number | null;
+  /** True: driving distance from Google Maps. False: straight line (no Maps key, or Google didn't answer). */
+  road: boolean;
   from: 'previousJob' | 'home' | null;
   overLimit: boolean;
 }
@@ -108,7 +104,8 @@ export interface WorkerOption {
 /**
  * Every worker who could take the job, best first: fits the day, then the
  * shortest distance from their previous job (or home), then fewer jobs.
- * Distances are straight lines, not road distance.
+ * Driving distance when Company Settings has a Google Maps key, otherwise
+ * straight lines (./distance.ts).
  */
 export const workerOptions = async (ref: string): Promise<WorkerOption[]> => {
   const s = await settings();
@@ -126,6 +123,8 @@ export const workerOptions = async (ref: string): Promise<WorkerOption[]> => {
   const users = await User.find({ _id: { $in: load.workers.map((w) => w.id) } }).select('_id homeLocation').lean();
   const home = new Map(users.map((u) => [String(u._id), u.homeLocation]));
 
+  const s2 = await Settings.findOne({ settingsId: 'global' }).select('googleMapsApiKey').lean();
+  const mapsKey = (s2?.googleMapsApiKey ?? '').trim();
   const out: WorkerOption[] = [];
   for (const w of load.workers) {
     if (candidate.detailing && !w.detailing) continue;
@@ -134,15 +133,16 @@ export const workerOptions = async (ref: string): Promise<WorkerOption[]> => {
     const startOf = (x: (typeof mine)[number]) => x.app?.startMinute ?? parseStaffSlot(x.timeSlot)?.start ?? 0;
     const before = mine.filter((x) => startOf(x) < a.startMinute && hasPoint(x.location)).sort((p, q) => startOf(q) - startOf(p))[0];
     let dist: number | null = null;
+    let road = false;
     let from: WorkerOption['from'] = null;
-    if (target && before && hasPoint(before.location)) {
-      dist = km(before.location, target);
-      from = 'previousJob';
-    } else if (target && hasPoint(home.get(w.id))) {
-      dist = km(home.get(w.id) as { lat: number; lng: number }, target);
-      from = 'home';
+    const start = target && before && hasPoint(before.location) ? before.location : target && hasPoint(home.get(w.id)) ? home.get(w.id) : null;
+    if (target && start && hasPoint(start)) {
+      const leg = await legKm(start, target, mapsKey);
+      dist = leg.km;
+      road = leg.road;
+      from = start === before?.location ? 'previousJob' : 'home';
     }
-    out.push({ workerId: w.id, name: w.name ?? '', fits, jobsThatDay: mine.length, km: dist, from, overLimit: dist !== null && dist > s.maxLegKm });
+    out.push({ workerId: w.id, name: w.name ?? '', fits, jobsThatDay: mine.length, km: dist, road, from, overLimit: dist !== null && dist > s.maxLegKm });
   }
   out.sort(
     (p, q) =>

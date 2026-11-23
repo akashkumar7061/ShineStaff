@@ -38,6 +38,8 @@ interface WorkerOption {
   fits: boolean;
   jobsThatDay: number;
   km: number | null;
+  /** Driving distance (Google Maps key set) or a straight line. */
+  road: boolean;
   from: 'previousJob' | 'home' | null;
   overLimit: boolean;
 }
@@ -329,7 +331,7 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
             <div key={w.workerId} className="flex items-center gap-3 px-4 py-2.5">
               <span className="font-semibold text-slate-800 dark:text-slate-100 w-32 truncate">{w.name}</span>
               <span className="text-slate-500 w-40">
-                {w.km === null ? 'distance unknown' : `${w.km} km from ${w.from === 'home' ? 'home' : 'previous job'}`}
+                {w.km === null ? 'distance unknown' : `${w.km} km ${w.road ? 'by road ' : ''}from ${w.from === 'home' ? 'home' : 'previous job'}${w.road ? '' : ' (straight line)'}`}
                 {w.overLimit && <span className="ml-1 font-bold text-amber-600">far</span>}
               </span>
               <span className="text-slate-500">{w.jobsThatDay} job{w.jobsThatDay === 1 ? '' : 's'} that day</span>

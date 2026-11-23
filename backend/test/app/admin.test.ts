@@ -14,6 +14,9 @@ import { useTestDb } from '../helpers/db';
 import User from '../../src/models/User';
 import Job from '../../src/models/Job';
 import Leave from '../../src/models/Leave';
+import * as adminSvc from '../../src/app/services/admin';
+import Settings from '../../src/models/Settings';
+import { clearDistanceCacheForTests } from '../../src/app/services/distance';
 import { appRouter } from '../../src/app/routes';
 import { appAdminRouter } from '../../src/app/adminRoutes';
 import { AdminAlert, setAdminAlertSender } from '../../src/app/notify';
@@ -318,5 +321,67 @@ describe('a worker can’t come (G4)', () => {
     const r = await adm('post', `/workers/${owner!._id}/unavailable`, { date: tue });
     expect(r.status).toBe(409);
     expect(r.body.message).toBe('Worker not found');
+  });
+});
+
+describe('road distance for the suggested worker', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    clearDistanceCacheForTests();
+  });
+
+  it('without a Maps key: straight line; with one: Google’s driving distance', async () => {
+    const b = await book(await customer('9876543210', { lat: 28.6219, lng: 77.0878 }));
+    const first = (await adm('get', `/bookings/${b.ref}/workers`)).body.workers[0];
+    expect(first).toMatchObject({ name: 'Worker w3', road: false, km: 0.9 });
+
+    await Settings.create({ settingsId: 'global', googleMapsApiKey: 'test-maps-key-0123456789' });
+    const calls: string[] = [];
+    jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({ status: 'OK', rows: [{ elements: [{ status: 'OK', distance: { value: 2340 } }] }] }));
+    });
+    const opts = (await adm('get', `/bookings/${b.ref}/workers`)).body.workers;
+    expect(opts[0]).toMatchObject({ road: true, km: 2.3 });
+    expect(calls[0]).toContain('maps.googleapis.com/maps/api/distancematrix');
+    const n = calls.length;
+    await adm('get', `/bookings/${b.ref}/workers`);
+    expect(calls.length).toBe(n); // cached
+  });
+});
+
+describe('App Day Board (G4, G6)', () => {
+  it('per worker, unassigned, late, rain and the end-of-day money', async () => {
+    const mon = '2026-11-23';
+    const b1 = await book(await customer('9000000001'), '09:00');
+    await adm('post', `/bookings/${b1.ref}/confirm`, { workerId: workers.w3 });
+    const b2 = await book(await customer('9000000002'), '13:00'); // not confirmed yet
+
+    const day = (await adm('get', `/day?date=${tue}`)).body;
+    const w3 = day.workers.find((w: { name: string }) => w.name === 'Worker w3');
+    expect(w3.jobs.map((j: { ref: string }) => j.ref)).toEqual([b1.ref]);
+    expect(w3.jobs[0]).toMatchObject({ start: 540, end: 660, appStatus: 'confirmed', covered: false });
+    expect(day.workers.find((w: { name: string }) => w.name === 'Worker w1').off).toBe('weekly off');
+    expect(day.unassigned.map((j: { ref: string }) => j.ref)).toEqual([b2.ref]);
+    expect(day.rainCandidates.map((j: { ref: string }) => j.ref)).toEqual([b1.ref]);
+
+    // Rain: the next free time is offered and the customer gets rain credit.
+    const rained = (await adm('post', '/day/rain', { refs: [b1.ref] })).body;
+    expect(rained.done[0].ref).toBe(b1.ref);
+    phone = '9000000001';
+    expect((await app('get', `/bookings/${b1.ref}`)).body.booking.offer.reason).toBe('rain');
+    expect((await app('get', '/wallet')).body.balance).toBe(50);
+
+    // Today: a late start, then the job done and paid by UPI.
+    const a3 = await customer('9000000003');
+    const b3 = (await app('post', '/bookings', { ...req(a3, '12:00'), slot: { date: mon, start: '12:00' } })).body.booking;
+    await adm('post', `/bookings/${b3.ref}/confirm`);
+    setClockForTests(() => istDate(mon, 12 * 60 + 30));
+    expect((await adm('get', `/day?date=${mon}`)).body.late.map((j: { ref: string }) => j.ref)).toEqual([b3.ref]);
+    await adminSvc.onTheWay(b3.ref);
+    await adminSvc.start(b3.ref);
+    await adminSvc.complete(b3.ref, 'upi');
+    const eod = (await adm('get', `/day?date=${mon}`)).body.endOfDay;
+    expect(eod).toMatchObject({ completed: 1, upi: 449, cash: 0, unpaid: [], tomorrowWaiting: 1 });
   });
 });

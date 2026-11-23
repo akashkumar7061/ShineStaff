@@ -13,6 +13,7 @@ import { bookingIn } from './routes';
 import { availability } from './services/bookings';
 import * as admin from './services/admin';
 import * as cat from './services/adminCatalog';
+import { dayBoard, rainForDay } from './services/dayBoard';
 import { invoicePdfFor } from './services/invoices';
 import mongoose from 'mongoose';
 import Job from '../models/Job';
@@ -188,6 +189,20 @@ export const appAdminRouter = (): Router => {
       }
       return availability(str(q.serviceId), q.car as CarType, extras, q.date);
     })
+  );
+
+  // ── Day board and end of day (G4, G6) ──────────────────────────────────────
+  r.get('/day', run(async (req) => dayBoard(str(req.query.date) || todayKey())));
+  r.post(
+    '/day/rain',
+    run(
+      async (req) => {
+        const refs = Array.isArray(req.body?.refs) ? (req.body.refs as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+        if (refs.length === 0) throw new AdminError('Pick the bookings to move');
+        return rainForDay(refs, await who(req));
+      },
+      (req) => ({ action: 'APP_RAIN_DAY', summary: `Rain: offered new times for ${Array.isArray(req.body?.refs) ? req.body.refs.length : 0} bookings` })
+    )
   );
 
   // ── Team ────────────────────────────────────────────────────────────────────

@@ -32,7 +32,8 @@ import {
   ShieldCheck,
   Package,
   Inbox,
-  Tags
+  Tags,
+  CalendarDays
 } from 'lucide-react';
 
 interface AdminLayoutProps {
@@ -140,6 +141,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   const menuItems = [
     { name: 'App Inbox', path: '/admin/app-inbox', icon: Inbox, color: 'text-emerald-500' },
+    { name: 'App Day Board', path: '/admin/app-day', icon: CalendarDays, color: 'text-emerald-500' },
     { name: 'Job Scheduling', path: '/admin/jobs', icon: Briefcase, color: 'text-orange-500' },
     { name: 'Operations HUD', path: '/admin/operations-hud', icon: Activity, color: 'text-rose-500' },
     { name: "Attendance", path: '/admin/attendance-logs', icon: CheckCircle2, color: 'text-emerald-500' },
