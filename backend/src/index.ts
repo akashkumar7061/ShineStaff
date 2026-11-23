@@ -11,6 +11,7 @@ import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { checkSecrets } from './config/secrets';
+import { checkCors, corsOrigin } from './config/cors';
 import { seedAppData } from './app/seed/seedAppData';
 import { appRouter } from './app/routes';
 import { appAdminRouter } from './app/adminRoutes';
@@ -61,7 +62,7 @@ let io: SocketIOServer | null = null;
 // Initialize Socket.io
 io = new SocketIOServer(server, {
   cors: {
-    origin: '*',
+    origin: corsOrigin,
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
@@ -110,11 +111,9 @@ app.use(compression());
 app.use(helmet({
   crossOriginResourcePolicy: false // Allows loading local mock static images
 }));
+// Only the sites in CORS_ORIGINS (see config/cors.ts); every site while it is unset.
 app.use(cors({
-  origin: (origin, callback) => {
-    // Dynamically echo the origin to support credentials for all clean sources
-    callback(null, true);
-  },
+  origin: corsOrigin,
   credentials: true
 }));
 // Set high size limits since pictures are sent as base64 strings
@@ -308,6 +307,7 @@ const clearAllDistancesAndLogsEver = async () => {
 const startServer = async () => {
   checkSecrets();
   checkAppAuth();
+  checkCors();
   await connectDB();
   await seedAdmin();
   const appSeed = await seedAppData();

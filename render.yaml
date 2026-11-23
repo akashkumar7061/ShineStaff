@@ -30,3 +30,7 @@ services:
       # it, or invoice links already sent stop opening.
       - key: INVOICE_LINK_SECRET
         sync: false
+      # Websites allowed to call the server from a browser, comma-separated,
+      # e.g. the admin site on Vercel. Unset: every site (not safe for launch).
+      - key: CORS_ORIGINS
+        sync: false
