@@ -9,6 +9,8 @@
 // code and whether the prices include GST.
 
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import PDFDocument from 'pdfkit';
 import { jwtSecret } from '../../config/secrets';
 import { IJob } from '../../models/Job';
@@ -47,6 +49,18 @@ const STATES: Record<string, string> = {
   '08': 'Rajasthan',
   '03': 'Punjab',
   '04': 'Chandigarh',
+};
+
+/** The business's GST state: the GSTIN's first two digits (Delhi until one is set). */
+export const sellerState = (gstin: string | undefined): string => {
+  const g = (gstin ?? '').trim().toUpperCase();
+  return /^[0-9A-Z]{15}$/.test(g) ? g.slice(0, 2) : '07';
+};
+
+/** Same GST state as the business? (Unknown pincode: treated as the same.) */
+export const sameGstState = (gstin: string | undefined, pincode: string | undefined): boolean => {
+  const seller = sellerState(gstin);
+  return (stateOfPincode(pincode) ?? seller) === seller;
 };
 
 /** GST state code of an Indian pincode (Delhi NCR and neighbours), or null. */
@@ -149,9 +163,10 @@ export const invoiceData = (j: IJob, s: IAppSettings, buyerName: string): Invoic
   const bill = a.bill as Bill;
   const gstin = (s.gstin ?? '').trim().toUpperCase();
   const gstReady = /^[0-9A-Z]{15}$/.test(gstin) && Boolean(s.legalName?.trim()) && Boolean(s.sacCode?.trim());
-  const sellerState = gstReady ? gstin.slice(0, 2) : '07';
-  const buyerState = stateOfPincode(a.address?.pincode) ?? sellerState;
-  const split = taxSplit(bill.total, s.gstRate, buyerState === sellerState);
+  // Same rule as the bill in the app (sameGstState), so both always agree.
+  const seller = sellerState(s.gstin);
+  const buyerState = stateOfPincode(a.address?.pincode) ?? seller;
+  const split = taxSplit(bill.total, s.gstRate, buyerState === seller);
   const tax = split.tax;
   const stateName = (c: string) => STATES[c] ?? `State ${c}`;
   const done = j.completedAt ? ist(new Date(j.completedAt)).key : j.date!;
@@ -165,8 +180,8 @@ export const invoiceData = (j: IJob, s: IAppSettings, buyerName: string): Invoic
       name: s.legalName?.trim() || 'CleanCruisers',
       address: s.invoiceAddress?.trim() || '',
       gstin: gstReady ? gstin : '',
-      stateCode: sellerState,
-      stateName: stateName(sellerState),
+      stateCode: seller,
+      stateName: stateName(seller),
     },
     buyer: {
       name: buyerName || 'Customer',
@@ -198,12 +213,31 @@ export const invoiceData = (j: IJob, s: IAppSettings, buyerName: string): Invoic
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
 
-const money = (n: number) => `Rs. ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Manrope (the app's font, SIL Open Font License, see assets/fonts/OFL.txt)
+// has the ₹ sign; PDF's built-in Helvetica doesn't. backend/assets/fonts sits
+// three levels above both src/app/invoice and dist/app/invoice.
+const FONT_DIR = path.join(__dirname, '..', '..', '..', 'assets', 'fonts');
+const FONTS = {
+  body: path.join(FONT_DIR, 'Manrope-Regular.ttf'),
+  bold: path.join(FONT_DIR, 'Manrope-Bold.ttf'),
+};
+const hasFonts = (): boolean => fs.existsSync(FONTS.body) && fs.existsSync(FONTS.bold);
 
-/** The invoice as a PDF (A4). The built-in font has no ₹ sign, so it says Rs. */
+
+/** The invoice as a PDF (A4), in Manrope with the ₹ sign (Helvetica and "Rs." if the font files are missing). */
 export const invoicePdf = (d: InvoiceData): Promise<Buffer> =>
   new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 50, size: 'A4', info: { Title: `${d.title} ${d.number}` } });
+    const own = hasFonts();
+    if (own) {
+      doc.registerFont('Body', FONTS.body);
+      doc.registerFont('Bold', FONTS.bold);
+    }
+    const BODY = own ? 'Body' : 'Helvetica';
+    const BOLD = own ? 'Bold' : 'Helvetica-Bold';
+    const ITALIC = own ? 'Body' : 'Helvetica-Oblique';
+    const money = (n: number) =>
+      `${own ? '₹' : 'Rs.'} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -216,30 +250,30 @@ export const invoicePdf = (d: InvoiceData): Promise<Buffer> =>
     };
     const row = (label: string, value: string, bold = false) => {
       const y = doc.y;
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10).fillColor('#0F172A');
+      doc.font(bold ? BOLD : BODY).fontSize(10).fillColor('#0F172A');
       doc.text(label, left, y, { width: 360 });
       doc.text(value, 410, y, { width: right - 410, align: 'right' });
       doc.moveDown(0.3);
     };
 
-    doc.font('Helvetica-Bold').fontSize(18).fillColor('#0F172A').text(d.seller.name);
-    doc.font('Helvetica').fontSize(9).fillColor('#475569');
+    doc.font(BOLD).fontSize(18).fillColor('#0F172A').text(d.seller.name);
+    doc.font(BODY).fontSize(9).fillColor('#475569');
     if (d.seller.address) doc.text(d.seller.address);
     if (d.seller.gstin) doc.text(`GSTIN: ${d.seller.gstin}  ·  State: ${d.seller.stateName} (${d.seller.stateCode})`);
     doc.moveDown(0.8);
-    doc.font('Helvetica-Bold').fontSize(14).fillColor(d.gstReady ? '#15803D' : '#B45309').text(d.title.toUpperCase());
-    doc.font('Helvetica').fontSize(10).fillColor('#0F172A');
+    doc.font(BOLD).fontSize(14).fillColor(d.gstReady ? '#15803D' : '#B45309').text(d.title.toUpperCase());
+    doc.font(BODY).fontSize(10).fillColor('#0F172A');
     doc.text(`Invoice no: ${d.number}    Date: ${d.date}    Booking: ${d.bookingRef}`);
     line();
 
-    doc.font('Helvetica-Bold').fontSize(10).text('Bill to');
-    doc.font('Helvetica').fontSize(10).text(`${d.buyer.name}  ·  ${d.buyer.phone}`);
+    doc.font(BOLD).fontSize(10).text('Bill to');
+    doc.font(BODY).fontSize(10).text(`${d.buyer.name}  ·  ${d.buyer.phone}`);
     if (d.buyer.address) doc.text(d.buyer.address);
     doc.text(`Place of supply: ${d.placeOfSupply}`);
     doc.text(`Service: car cleaning at the customer's address on ${d.serviceDate} (${d.car})${d.sac ? `  ·  SAC ${d.sac}` : ''}`);
     line();
 
-    doc.font('Helvetica-Bold').fontSize(10);
+    doc.font(BOLD).fontSize(10);
     row('Description', 'Amount (incl. GST)', true);
     for (const l of d.lines) row(l.text, money(l.amount));
     for (const x of d.discounts) row(`Less: ${x.text}`, `- ${money(x.amount)}`);
@@ -249,10 +283,10 @@ export const invoicePdf = (d: InvoiceData): Promise<Buffer> =>
     row('Taxable value', money(d.taxable));
     for (const t of d.tax) row(`${t.name} @ ${t.rate}%`, money(t.amount));
     doc.moveDown(0.3);
-    doc.font('Helvetica-Oblique').fontSize(9).fillColor('#475569').text(`Amount in words: ${d.inWords}`, left);
+    doc.font(ITALIC).fontSize(9).fillColor('#475569').text(`Amount in words: ${d.inWords}`, left);
     doc.text(d.payment, left);
     line();
-    doc.font('Helvetica').fontSize(8).fillColor('#64748B');
+    doc.font(BODY).fontSize(8).fillColor('#64748B');
     if (!d.gstReady) {
       doc.text('This receipt will be issued as a tax invoice once the business GST details are added in ShineStaff.', left);
     }

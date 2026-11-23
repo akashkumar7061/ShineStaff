@@ -21,6 +21,8 @@ export interface GstSplit {
   taxable: number;
   cgst: number;
   sgst: number;
+  /** Customer in another state than the business (e.g. Noida with a Delhi GSTIN): all tax is IGST. */
+  igst?: number;
   rate: number;
 }
 
@@ -35,10 +37,14 @@ export interface Bill {
   payAfterService: boolean;
 }
 
-/** Splits a GST-inclusive total so taxable + cgst + sgst == total. */
-export const gstOfInclusive = (total: number, rate = 18): GstSplit => {
+/**
+ * Splits a GST-inclusive total so the parts add up to it: CGST + SGST in
+ * the business's own state, IGST for a customer in another state.
+ */
+export const gstOfInclusive = (total: number, rate = 18, sameState = true): GstSplit => {
   const taxable = Math.round((total * 100) / (100 + rate));
   const tax = total - taxable;
+  if (!sameState) return { taxable, cgst: 0, sgst: 0, igst: tax, rate };
   const cgst = Math.floor(tax / 2);
   return { taxable, cgst, sgst: tax - cgst, rate };
 };

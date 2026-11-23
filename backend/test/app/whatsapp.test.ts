@@ -266,3 +266,17 @@ describe('plan ending reminder', () => {
     expect((await AppMessage.findOne({ template: 'plan_ending' }).lean())?.params).toEqual(['Complete Care', 'Wed, 23 Dec', '2']);
   });
 });
+
+describe('GST in the app bill', () => {
+  it('Delhi customer: CGST + SGST; Noida customer: IGST, same as the invoice', async () => {
+    await AppSettings.updateOne({ settingsId: 'app' }, { $set: { gstin: '07AABCC1234D1Z5' } });
+    phone = '9876543210';
+    const a1 = await app('post', '/addresses', { flat: 'B-12', area: 'Pocket C, Janakpuri', pincode: '110058' });
+    const a2 = await app('post', '/addresses', { flat: 'C-4', area: 'Sector 62, Noida', pincode: '201301' });
+    const q = async (addressId: string) =>
+      (await app('post', '/quote', { serviceId: 'wash-full', car: { type: 'hatchback', model: '' }, slot: { date: tue, start: '09:00' }, addressId: addressId }))
+        .body.quote.bill.gst;
+    expect(await q(a1.body.id)).toEqual({ taxable: 381, cgst: 34, sgst: 34, rate: 18 });
+    expect(await q(a2.body.id)).toEqual({ taxable: 381, cgst: 0, sgst: 0, igst: 68, rate: 18 });
+  });
+});

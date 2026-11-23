@@ -70,7 +70,7 @@ import {
 } from './common';
 import { loadDay, planSettings } from './day';
 import { alertAdmins, alertWorker } from '../notify';
-import { invoiceUrl } from '../invoice/invoice';
+import { invoiceUrl, sameGstState } from '../invoice/invoice';
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 
@@ -441,7 +441,7 @@ export const price = async (
       discounts: room.discounts,
       lateCancelFee: late,
       total,
-      gst: gstOfInclusive(total, s.gstRate),
+      gst: gstOfInclusive(total, s.gstRate, sameGstState(s.gstin, address.pincode)),
       discountCapNote: capNote,
       payAfterService: true,
     },
