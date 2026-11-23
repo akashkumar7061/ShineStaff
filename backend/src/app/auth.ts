@@ -1,9 +1,11 @@
 // Customer login for the app API: `Authorization: Bearer <Firebase ID token>`.
 // The phone number comes from the verified token, never from the request.
 //
-// Test mode: with APP_AUTH_DEV=true (and NODE_ENV not 'production') a token
-// 'dev:9876543210' logs in as that phone, so the app's test build and the
-// tests can run without Firebase. It is refused in production.
+// Test mode: a token 'dev:9876543210' logs in as that phone, so the app's
+// test build and the tests can run without Firebase. It needs BOTH
+// APP_AUTH_DEV=true AND a server that says it isn't live: APP_ENV=staging,
+// or NODE_ENV=development/test. Render doesn't set NODE_ENV, so a live server
+// that got APP_AUTH_DEV by mistake still refuses dev tokens.
 //
 // Firebase setup: FIREBASE_SERVICE_ACCOUNT holds the service-account JSON
 // (or GOOGLE_APPLICATION_CREDENTIALS points to the file).
@@ -19,7 +21,9 @@ export interface AppRequest extends Request {
 export const PHONE_RE = /^[6-9]\d{9}$/;
 
 export const devAuthEnabled = (): boolean =>
-  process.env.APP_AUTH_DEV === 'true' && process.env.NODE_ENV !== 'production';
+  process.env.APP_AUTH_DEV === 'true' &&
+  process.env.NODE_ENV !== 'production' &&
+  (process.env.APP_ENV === 'staging' || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test');
 
 type Verify = (token: string) => Promise<{ uid: string; phone_number?: string }>;
 let verifier: Verify | null = null;
@@ -43,8 +47,10 @@ const firebaseVerifier = async (): Promise<Verify> => {
 
 /** Warns at start-up when the app API can't log customers in. */
 export const checkAppAuth = (): void => {
-  if (process.env.APP_AUTH_DEV === 'true' && process.env.NODE_ENV === 'production') {
-    console.warn('[app api] APP_AUTH_DEV is ignored in production.');
+  if (process.env.APP_AUTH_DEV === 'true' && !devAuthEnabled()) {
+    console.warn('[app api] APP_AUTH_DEV is ignored: set APP_ENV=staging on a staging server (never on the live one).');
+  } else if (devAuthEnabled()) {
+    console.warn('[app api] Dev logins are ON (any phone, no OTP). This must never be the live server.');
   }
   if (!process.env.FIREBASE_SERVICE_ACCOUNT && !process.env.GOOGLE_APPLICATION_CREDENTIALS && !devAuthEnabled()) {
     console.warn('[app api] FIREBASE_SERVICE_ACCOUNT is not set: customer app logins will fail.');

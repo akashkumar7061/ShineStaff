@@ -656,3 +656,18 @@ describe('monthly plans (J5)', () => {
     );
   });
 });
+
+describe('dev logins need an explicit staging server', () => {
+  it('a server with no NODE_ENV (like Render) refuses dev tokens unless APP_ENV=staging', async () => {
+    const old = process.env.NODE_ENV;
+    delete process.env.NODE_ENV;
+    try {
+      expect((await call('get', '/me')).status).toBe(401);
+      process.env.APP_ENV = 'staging';
+      expect((await call('get', '/me')).status).toBe(200);
+    } finally {
+      delete process.env.APP_ENV;
+      process.env.NODE_ENV = old;
+    }
+  });
+});
