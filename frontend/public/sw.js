@@ -9,6 +9,10 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  // Admin alerts (new app booking, customer request) open the App Inbox; each
+  // one stays on its own, so a second booking doesn't hide the first.
+  const forAdmin = String(data.url || '').startsWith('/admin');
+
   const options = {
     body: data.body,
     icon: '/logo.png',
@@ -19,13 +23,15 @@ self.addEventListener('push', (event) => {
     // Swiggy/Zomato Alert System Configuration
     vibrate: [300, 110, 300, 110, 300, 110, 500],
     sound: '/alert.wav',
-    tag: 'shinestaff-job-alert',
+    tag: forAdmin ? `cc-admin-${Date.now()}` : 'shinestaff-job-alert',
     renotify: true,
     requireInteraction: true,
-    actions: [
-      { action: 'view_visit', title: '⚡ View Visit' },
-      { action: 'start_visit', title: '🚀 Start Visit' }
-    ]
+    actions: forAdmin
+      ? [{ action: 'open_inbox', title: '📥 Open Inbox' }]
+      : [
+          { action: 'view_visit', title: '⚡ View Visit' },
+          { action: 'start_visit', title: '🚀 Start Visit' }
+        ]
   };
 
   event.waitUntil(

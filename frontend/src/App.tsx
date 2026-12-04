@@ -332,7 +332,9 @@ const SocketListener: React.FC<{ children: React.ReactNode }> = ({ children }) =
     // Register Web Push Service Worker and subscribe
     const subscribeUserToPush = async (registration: ServiceWorkerRegistration) => {
       try {
-        const publicVapidKey = 'BLL0kEmxeZDDOkzWOtmNCSsZR1eW-CTSue6BcqWgNTrhkeOsOinhAVyDbBfdw3ff9cLoD5rUGlZ-Qx_7CPQOBaI';
+        // The server's public push key (it lives in the server settings, not here).
+        const publicVapidKey: string | null = (await api.get('/auth/push-key')).data?.key ?? null;
+        if (!publicVapidKey) return; // push is off on this server
         
         const urlBase64ToUint8Array = (base64String: string) => {
           const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -351,6 +353,17 @@ const SocketListener: React.FC<{ children: React.ReactNode }> = ({ children }) =
         };
 
         let subscription = await registration.pushManager.getSubscription();
+        // Made with an older key (the key was changed): the server can't reach it any more.
+        if (subscription) {
+          const had = subscription.options.applicationServerKey;
+          const want = subscribeOptions.applicationServerKey;
+          const same = had !== null && had.byteLength === want.byteLength &&
+            new Uint8Array(had).every((v, i) => v === want[i]);
+          if (!same) {
+            await subscription.unsubscribe();
+            subscription = null;
+          }
+        }
         if (!subscription) {
           subscription = await registration.pushManager.subscribe(subscribeOptions);
         }

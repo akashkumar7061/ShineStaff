@@ -34,3 +34,10 @@ services:
       # e.g. the admin site on Vercel. Unset: every site (not safe for launch).
       - key: CORS_ORIGINS
         sync: false
+      # Browser notifications (admin alerts, worker jobs). Make a pair with
+      # `npx web-push generate-vapid-keys`. Changing it asks everyone to allow
+      # notifications again on their next visit. Unset: notifications are off.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
