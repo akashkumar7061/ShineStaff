@@ -25,6 +25,7 @@ import { istDate, setClockForTests } from '../../src/app/time';
 import { seedAppData } from '../../src/app/seed/seedAppData';
 import { AppSettings } from '../../src/app/models/AppSettings';
 import WhatsAppSetting from '../../src/models/WhatsAppSetting';
+import { remindWaitingItems } from '../../src/app/inboxReminders';
 
 useTestDb();
 
@@ -231,6 +232,62 @@ describe('WhatsApp by hand while sending is in test mode', () => {
     const b = await book(await customer('9876543210'));
     const r = await adm('post', `/bookings/${b.ref}/message`, { text: 'Note for the app only', whatsapp: false });
     expect(r.body.whatsapp).toBeNull();
+  });
+});
+
+describe('Inbox reminders: nothing waits unnoticed', () => {
+  const at = (day: string, minute: number) => setClockForTests(() => istDate(day, minute));
+  const reminders = () => alerts.filter((a) => a.type === 'APP_REMINDER');
+
+  it('a request nobody handles is alerted again every 15 min, 4 times at most', async () => {
+    const b = await book(await customer('9876543210'));
+    await remindWaitingItems(); // 10:00, first seen
+    at('2026-11-23', 614);
+    await remindWaitingItems();
+    expect(reminders()).toHaveLength(0);
+    at('2026-11-23', 616);
+    await remindWaitingItems();
+    expect(reminders()).toEqual([{ type: 'APP_REMINDER', ref: b.ref, message: `Still waiting 16 min: new booking ${b.ref}` }]);
+    await remindWaitingItems(); // same minute: not again
+    expect(reminders()).toHaveLength(1);
+    for (const m of [631, 646, 661, 676, 691]) {
+      at('2026-11-23', m);
+      await remindWaitingItems();
+    }
+    expect(reminders()).toHaveLength(4);
+  });
+
+  it('a handled request is not reminded', async () => {
+    const b = await book(await customer('9876543210'));
+    await remindWaitingItems();
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    at('2026-11-23', 640);
+    await remindWaitingItems();
+    expect(reminders()).toHaveLength(0);
+  });
+
+  it('no reminders outside working hours; the first one comes in the morning', async () => {
+    at('2026-11-23', 19 * 60);
+    const b = await book(await customer('9876543210'));
+    await remindWaitingItems();
+    at('2026-11-23', 22 * 60);
+    await remindWaitingItems();
+    expect(reminders()).toHaveLength(0);
+    at('2026-11-24', 8 * 60);
+    await remindWaitingItems(); // first seen in working hours
+    at('2026-11-24', 8 * 60 + 15);
+    await remindWaitingItems();
+    expect(reminders().map((r) => r.ref)).toEqual([b.ref]);
+  });
+
+  it('a new customer request on the same booking starts its own reminders', async () => {
+    const b = await book(await customer('9876543210'));
+    await adm('post', `/bookings/${b.ref}/confirm`);
+    await app('post', `/bookings/${b.ref}/cancel`, { reason: 'Plans changed' });
+    await remindWaitingItems();
+    at('2026-11-23', 616);
+    await remindWaitingItems();
+    expect(reminders()[0].message).toContain(`customer request ${b.ref}`);
   });
 });
 

@@ -7,7 +7,7 @@
 // nothing personal reaches a lock screen.
 
 export type AdminAlert = {
-  type: 'APP_REQUEST' | 'APP_CUSTOMER_REQUEST' | 'APP_OFFER_ANSWER';
+  type: 'APP_REQUEST' | 'APP_CUSTOMER_REQUEST' | 'APP_OFFER_ANSWER' | 'APP_REMINDER';
   ref: string;
   message: string;
 };

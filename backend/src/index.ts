@@ -20,6 +20,7 @@ import { checkAppAuth } from './app/auth';
 import { setAdminAlertSender, setWorkerAlertSender } from './app/notify';
 import { processMessageQueue } from './app/whatsapp/sender';
 import { queueAdminWhatsApp, queuePlanEndingReminders } from './app/whatsapp/reminders';
+import { remindWaitingItems } from './app/inboxReminders';
 import { sendPushToAdmins, sendPushNotification } from './utils/push';
 
 // Configurations
@@ -336,6 +337,10 @@ const startServer = async () => {
   setInterval(() => {
     queuePlanEndingReminders().catch((err) => console.error('Error queueing plan reminders:', err));
   }, 30 * 60 * 1000);
+  // App Inbox items waiting 15 min: alert the admins again (working hours only).
+  setInterval(() => {
+    remindWaitingItems().catch((err) => console.error('Error sending Inbox reminders:', err));
+  }, 60 * 1000);
 
   // Start delayed job notification scheduler
   setInterval(async () => {

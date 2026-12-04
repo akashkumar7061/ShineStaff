@@ -125,6 +125,7 @@ export interface IJobApp {
   offer?: any | null; // contract TimeOffer
   pendingChange?: any | null; // contract PendingChange
   openRequest?: any | null; // contract OpenRequest
+  adminReminder?: { key: string; at: Date; count: number } | null;
   unableToServe: boolean; // admin rejected the request (shown as such)
   invoice?: { number: string; url: string } | null;
 }
@@ -245,6 +246,8 @@ const JobSchema = new Schema<IJob>({
       offer: { type: Schema.Types.Mixed, default: null },
       pendingChange: { type: Schema.Types.Mixed, default: null },
       openRequest: { type: Schema.Types.Mixed, default: null },
+      // Last 'still waiting' reminder to the admins (src/app/inboxReminders.ts).
+      adminReminder: { type: Schema.Types.Mixed, default: null },
       unableToServe: { type: Boolean, default: false },
       invoice: { type: Schema.Types.Mixed, default: null },
     }, { _id: false }),
