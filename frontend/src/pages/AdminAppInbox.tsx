@@ -2,7 +2,7 @@
 // (parity spec G1–G3). Each card has one main button; the server checks
 // capacity, prices and fees.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import MessageComposer, { valuesFor } from '../components/MessageComposer';
 import api from '../utils/api';
@@ -69,9 +69,21 @@ const waitTone = (b: any) => {
 
 const waitText = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+/** The customer's message, for the admin to send by hand while WhatsApp sending is in test mode. */
+interface WhatsAppDraft {
+  phone: string;
+  text: string;
+}
+type Done = (msg: string, wa?: WhatsAppDraft | null) => void;
+
+const waLink = (w: WhatsAppDraft) => `https://wa.me/${w.phone}?text=${encodeURIComponent(w.text)}`;
+
+/** Opens the chat with the message typed, always in the same tab. False if the browser blocked it. */
+const openWhatsApp = (w: WhatsAppDraft): boolean => Boolean(window.open(waLink(w), 'cc-whatsapp'));
+
 // ── One card ──────────────────────────────────────────────────────────────────
 
-const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({ kind, b, onDone }) => {
+const Card: React.FC<{ kind: Kind; b: any; onDone: Done }> = ({ kind, b, onDone }) => {
   const [workers, setWorkers] = useState<WorkerOption[] | null>(null);
   const [showWorkers, setShowWorkers] = useState(false);
   const [slots, setSlots] = useState<Slot[] | null>(null);
@@ -79,6 +91,8 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
   const [composer, setComposer] = useState<null | 'reject' | 'decline' | 'message'>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The message a composer's send got back, handed on when it is done.
+  const draft = useRef<WhatsAppDraft | null>(null);
 
   const needsWorker = kind === 'newRequest' || kind === 'reassign';
 
@@ -90,12 +104,12 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
       .catch(() => setWorkers([]));
   }, [b.ref, needsWorker]);
 
-  const act = async (fn: () => Promise<unknown>, done: string) => {
+  const act = async (fn: () => Promise<any>, done: string) => {
     setBusy(true);
     setError('');
     try {
-      await fn();
-      onDone(done);
+      const r = await fn();
+      onDone(done, r?.data?.whatsapp);
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -116,7 +130,7 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
   const confirmWith = (w?: WorkerOption) =>
     act(
       () => api.post(`/app-admin/bookings/${b.ref}/confirm`, w ? { workerId: w.workerId } : {}),
-      `${b.ref} confirmed${w ? ` with ${w.name}` : ''}. WhatsApp queued for the customer.`
+      `${b.ref} confirmed${w ? ` with ${w.name}` : ''}.`
     );
 
   const offer = (s: Slot) =>
@@ -382,8 +396,10 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
           sendLabel="Turn down"
           danger
           note="Shown on the booking in the app and sent on WhatsApp; the booking is closed."
-          send={(reason) => api.post(`/app-admin/bookings/${b.ref}/reject`, { reason })}
-          onDone={() => onDone(`${b.ref} turned down.`)}
+          send={async (reason) => {
+            draft.current = (await api.post(`/app-admin/bookings/${b.ref}/reject`, { reason })).data.whatsapp;
+          }}
+          onDone={() => onDone(`${b.ref} turned down.`, draft.current)}
           onCancel={() => setComposer(null)}
         />
       )}
@@ -393,8 +409,10 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
           values={values}
           sendLabel="Decline request"
           note="Shown on the booking in the app and sent on WhatsApp; the booking stays as it was."
-          send={(message) => api.post(`/app-admin/bookings/${b.ref}/decline-request`, { message })}
-          onDone={() => onDone(`Request on ${b.ref} declined.`)}
+          send={async (message) => {
+            draft.current = (await api.post(`/app-admin/bookings/${b.ref}/decline-request`, { message })).data.whatsapp;
+          }}
+          onDone={() => onDone(`Request on ${b.ref} declined.`, draft.current)}
           onCancel={() => setComposer(null)}
         />
       )}
@@ -402,10 +420,12 @@ const Card: React.FC<{ kind: Kind; b: any; onDone: (msg: string) => void }> = ({
         <MessageComposer
           kinds={['late', 'general', 'rain']}
           values={values}
-          send={(text) => api.post(`/app-admin/bookings/${b.ref}/message`, { text })}
+          send={async (text) => {
+            draft.current = (await api.post(`/app-admin/bookings/${b.ref}/message`, { text })).data.whatsapp;
+          }}
           onDone={() => {
             setComposer(null);
-            onDone(`Message sent for ${b.ref}.`);
+            onDone(`Message sent for ${b.ref}.`, draft.current);
           }}
           onCancel={() => setComposer(null)}
         />
@@ -709,6 +729,9 @@ const AdminAppInbox: React.FC = () => {
   const [items, setItems] = useState<Array<{ kind: Kind; booking: any }>>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  // The last customer message to send by hand, kept so it can be sent again
+  // if WhatsApp didn't open.
+  const [wa, setWa] = useState<{ draft: WhatsAppDraft; opened: boolean } | null>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [offOpen, setOffOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | Kind>('all');
@@ -737,8 +760,9 @@ const AdminAppInbox: React.FC = () => {
     };
   }, [load]);
 
-  const done = (msg: string) => {
+  const done: Done = (msg, draft) => {
     setNotice(msg);
+    setWa(draft ? { draft, opened: openWhatsApp(draft) } : null);
     window.dispatchEvent(new CustomEvent('app-inbox-changed'));
     load();
   };
@@ -779,7 +803,27 @@ const AdminAppInbox: React.FC = () => {
       {notice && (
         <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 className="h-4 w-4" /> {notice}
-          <button onClick={() => setNotice('')} className="ml-auto" aria-label="Dismiss">
+          {wa && (
+            <a
+              href={waLink(wa.draft)}
+              target="cc-whatsapp"
+              rel="noreferrer"
+              className={`ml-2 rounded-lg px-3 py-1.5 font-bold flex items-center gap-1.5 ${
+                wa.opened ? 'text-emerald-700 dark:text-emerald-300 underline' : 'bg-emerald-600 text-white'
+              }`}
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              {wa.opened ? 'WhatsApp opened: tap Send there. Open again' : 'Send it to the customer on WhatsApp'}
+            </a>
+          )}
+          <button
+            onClick={() => {
+              setNotice('');
+              setWa(null);
+            }}
+            className="ml-auto"
+            aria-label="Dismiss"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>

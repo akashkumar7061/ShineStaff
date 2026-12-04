@@ -24,6 +24,7 @@ import { AdminAlert, setAdminAlertSender } from '../../src/app/notify';
 import { istDate, setClockForTests } from '../../src/app/time';
 import { seedAppData } from '../../src/app/seed/seedAppData';
 import { AppSettings } from '../../src/app/models/AppSettings';
+import WhatsAppSetting from '../../src/models/WhatsAppSetting';
 
 useTestDb();
 
@@ -194,6 +195,42 @@ describe('customer requests are one tap too (G3)', () => {
     expect(item.kind).toBe('reassign');
     const again = (await adm('post', `/bookings/${b.ref}/confirm`)).body.booking;
     expect(again.workerId).not.toBe(c.workerId);
+  });
+});
+
+describe('WhatsApp by hand while sending is in test mode', () => {
+  // No Meta setup yet: the panel opens WhatsApp with the customer's message typed.
+  it('each decision returns the customer’s message for the admin to send', async () => {
+    const b = await book(await customer('9876543210'));
+    const c = await adm('post', `/bookings/${b.ref}/confirm`);
+    expect(c.body.whatsapp).toEqual({
+      phone: '919876543210',
+      text: expect.stringContaining(`Your CleanCruisers booking ${b.ref} is confirmed for`),
+    });
+
+    const b2 = await book(await customer('9876500001'), '11:00');
+    const slots = (await adm('get', `/bookings/${b2.ref}/free-slots`)).body.slots;
+    const o = await adm('post', `/bookings/${b2.ref}/offer-time`, { slot: slots[0], reason: 'noWorker' });
+    expect(o.body.whatsapp.phone).toBe('919876500001');
+    expect(o.body.whatsapp.text).toContain('our team has offered a new time');
+
+    const b3 = await book(await customer('9876500002'), '13:00');
+    const r = await adm('post', `/bookings/${b3.ref}/reject`, { reason: 'Fully booked that day' });
+    expect(r.body.whatsapp).toEqual({ phone: '919876500002', text: `Update on your CleanCruisers booking ${b3.ref}: Fully booked that day` });
+  });
+
+  it('nothing to send by hand once the server sends WhatsApp itself', async () => {
+    await WhatsAppSetting.updateOne({ settingId: 'global' }, { $set: { useMockApi: false } }, { upsert: true });
+    const b = await book(await customer('9876543210'));
+    const c = await adm('post', `/bookings/${b.ref}/confirm`);
+    expect(c.body.booking.status).toBe('confirmed');
+    expect(c.body.whatsapp).toBeNull();
+  });
+
+  it('an action that tells the customer nothing returns nothing', async () => {
+    const b = await book(await customer('9876543210'));
+    const r = await adm('post', `/bookings/${b.ref}/message`, { text: 'Note for the app only', whatsapp: false });
+    expect(r.body.whatsapp).toBeNull();
   });
 });
 

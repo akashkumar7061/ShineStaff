@@ -20,6 +20,7 @@ import Job from '../models/Job';
 import WhatsAppSetting from '../models/WhatsAppSetting';
 import { AppMessage } from './models/customer';
 import { retryMessage } from './whatsapp/sender';
+import { manualWhatsApp } from './whatsapp/manual';
 import { TEMPLATES, TemplateKey } from './whatsapp/templates';
 
 type Handler = (req: AuthRequest) => Promise<unknown>;
@@ -94,8 +95,9 @@ export const appAdminRouter = (): Router => {
     '/bookings/:ref/confirm',
     run(
       async (req) => {
+        const since = new Date();
         await admin.confirm(req.params.ref, await who(req), str(req.body?.workerId) || undefined);
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_BOOKING_CONFIRMED', summary: `Confirmed app booking ${req.params.ref}` })
     )
@@ -107,8 +109,9 @@ export const appAdminRouter = (): Router => {
         const reason = str(req.body?.reason) || 'noWorker';
         if (!['rain', 'noWorker', 'customerAsked', 'other'].includes(reason)) throw new AdminError('Unknown reason');
         const msg = str(req.body?.message).trim() || null;
+        const since = new Date();
         await admin.offerTime(req.params.ref, slotBody(req.body?.slot), reason as never, msg, await who(req));
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_TIME_OFFERED', summary: `Offered another time for ${req.params.ref}` })
     )
@@ -117,8 +120,9 @@ export const appAdminRouter = (): Router => {
     '/bookings/:ref/rain',
     run(
       async (req) => {
+        const since = new Date();
         await admin.rain(req.params.ref, slotBody(req.body?.slot), await who(req));
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_RAIN', summary: `Rain: offered another time for ${req.params.ref}` })
     )
@@ -127,8 +131,9 @@ export const appAdminRouter = (): Router => {
     '/bookings/:ref/reject',
     run(
       async (req) => {
+        const since = new Date();
         await admin.reject(req.params.ref, str(req.body?.reason), await who(req));
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_BOOKING_REJECTED', summary: `Turned down app booking ${req.params.ref}` })
     )
@@ -147,8 +152,9 @@ export const appAdminRouter = (): Router => {
     '/bookings/:ref/message',
     run(
       async (req) => {
+        const since = new Date();
         await admin.messageCustomer(req.params.ref, str(req.body?.text), await who(req), req.body?.whatsapp !== false);
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_CUSTOMER_MESSAGED', summary: `Sent a message on ${req.params.ref}` })
     )
@@ -159,8 +165,9 @@ export const appAdminRouter = (): Router => {
       async (req) => {
         const msg = str(req.body?.message).trim();
         if (!msg) throw new AdminError('Write a message for the customer');
+        const since = new Date();
         await admin.declineRequest(req.params.ref, msg, await who(req));
-        return { booking: await admin.bookingForAdmin(req.params.ref) };
+        return { booking: await admin.bookingForAdmin(req.params.ref), whatsapp: await manualWhatsApp(req.params.ref, since) };
       },
       (req) => ({ action: 'APP_REQUEST_DECLINED', summary: `Declined customer request on ${req.params.ref}` })
     )
