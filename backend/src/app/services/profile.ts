@@ -11,6 +11,9 @@ import { checkedAddress, isFirstBooking, myPlans, settings } from './bookings';
 import { AddressIn } from './common';
 import { CarType } from '../models/catalog';
 
+/** The app's Play Store page, sent in the invite message. */
+const APP_STORE_LINK = 'https://play.google.com/store/apps/details?id=com.cleancruisers.in';
+
 export const config = async () => {
   const s = await settings();
   return {
@@ -71,6 +74,11 @@ export const coverage = async (x: { lat?: number; lng?: number; pincode?: string
 
 // ── Profile ───────────────────────────────────────────────────────────────────
 
+/** A friend's code can be added once, until the customer's first wash is
+ *  done: the reward is only given on that first completed wash. */
+const hasCompletedWash = async (phone: string) =>
+  !!(await Job.exists({ source: 'app', 'app.phone': phone, status: 'completed' }));
+
 export const me = async (phone: string, firebaseUid?: string) => {
   const c = await getCustomer(phone, firebaseUid);
   const lots = await creditLots(phone);
@@ -85,6 +93,7 @@ export const me = async (phone: string, firebaseUid?: string) => {
       nextExpiry: lots.length ? { amount: lots[0].remaining, on: lots[0].expiresOn } : null,
     },
     referralCode: c.referralCode,
+    canAddFriendCode: !c.referredBy && !(await hasCompletedWash(phone)),
     activePlans: plans,
     lateCancelFeeDue: c.lateFeeDue,
   };
@@ -103,8 +112,8 @@ export const updateMe = async (
   const code = x.referralCode?.trim().toUpperCase();
   if (code) {
     if (c.referredBy) throw invalid('referralCode', 'A referral code is already added.');
-    if (await Job.exists({ source: 'app', 'app.phone': phone })) {
-      throw invalid('referralCode', 'Referral codes work before your first booking.');
+    if (await hasCompletedWash(phone)) {
+      throw invalid('referralCode', 'Friend codes can only be added before your first wash is done.');
     }
     const owner = await AppCustomer.findOne({ referralCode: code }).lean();
     if (!owner || owner.phone === phone) throw invalid('referralCode', 'This referral code is not valid.');
@@ -180,6 +189,7 @@ export const referral = async (phone: string) => {
     rewarded: joined.filter((x) => x.referralRewarded).length,
     shareText:
       'Get your car washed at your doorstep with CleanCruisers. ' +
-      `Use my code ${c.referralCode} and we both get ₹${s.referralReward} CleanCredit.`,
+      `Download the app: ${APP_STORE_LINK} ` +
+      `Enter my code ${c.referralCode} when you sign up and we both get ₹${s.referralReward} CleanCredit.`,
   };
 };

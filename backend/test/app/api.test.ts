@@ -471,6 +471,39 @@ describe('money rules (J1–J4)', () => {
     expect((await ok('get', '/wallet')).balance).toBe(100);
     expect((await ok('get', '/referral')).rewarded).toBe(1);
   });
+
+  it('a friend’s code can be added after booking, until the first wash is done', async () => {
+    await customer('9000000001');
+    const code = (await ok('get', '/me')).referralCode;
+    const b = await customer('9000000002');
+    expect((await ok('get', '/me')).canAddFriendCode).toBe(true);
+    await book(req(b)); // a request sent first, the code remembered later
+    expect((await ok('get', '/me')).canAddFriendCode).toBe(true);
+    await ok('put', '/me', { referralCode: code });
+    expect((await ok('get', '/me')).canAddFriendCode).toBe(false);
+  });
+
+  it('no friend’s code once the first wash is done', async () => {
+    await customer('9000000001');
+    const code = (await ok('get', '/me')).referralCode;
+    const b = await customer('9000000002');
+    await completed(req(b));
+    expect((await ok('get', '/me')).canAddFriendCode).toBe(false);
+    await expectCode('put', '/me', { referralCode: code }, 'INVALID_INPUT');
+  });
+
+  it('a wrong friend’s code saves nothing else from the same request', async () => {
+    await customer('9000000002');
+    await expectCode('put', '/me', { name: 'Priya', referralCode: 'NOPE123' }, 'INVALID_INPUT');
+    expect((await ok('get', '/me')).name).not.toBe('Priya');
+  });
+
+  it('the invite message says where to get the app and when to enter the code', async () => {
+    await customer('9000000001');
+    const r = await ok('get', '/referral');
+    expect(r.shareText).toContain('play.google.com/store/apps/details?id=com.cleancruisers.in');
+    expect(r.shareText).toContain(`Enter my code ${r.code} when you sign up`);
+  });
 });
 
 describe('after booking (contract section 6)', () => {
