@@ -16,7 +16,7 @@ import { appRouter } from '../../src/app/routes';
 import { setVerifierForTests } from '../../src/app/auth';
 import { setClockForTests, istDate, staffSlot } from '../../src/app/time';
 import { seedAppData } from '../../src/app/seed/seedAppData';
-import { AppMessage } from '../../src/app/models/customer';
+import { AppAddress, AppCustomer, AppMessage, CreditEntry } from '../../src/app/models/customer';
 import { gstOfInclusive } from '../../src/app/rules/pricing';
 import * as admin from '../../src/app/services/admin';
 
@@ -643,6 +643,62 @@ describe('after booking (contract section 6)', () => {
     const a = await customer('9876543210');
     await book(req(a));
     await expectCode('delete', `/addresses/${a}`, undefined, 'CHANGE_NOT_ALLOWED');
+  });
+});
+
+describe('deleting the account (Play Store rule)', () => {
+  it('deletes the profile, addresses and credit; past bookings stay for the accounts', async () => {
+    const a = await customer('9876543210');
+    await ok('put', '/me', { name: 'Rahul', car: hatch });
+    await completed(req(a));
+    const ref = (await ok('get', '/bookings?scope=past')).bookings[0].ref;
+    expect((await ok('get', '/wallet')).balance).toBeGreaterThan(0);
+
+    expect(await ok('delete', '/me')).toEqual({ deleted: true });
+    expect(await AppCustomer.exists({ phone: '9876543210' })).toBeNull();
+    expect(await AppAddress.countDocuments({ phone: '9876543210' })).toBe(0);
+    expect(await CreditEntry.countDocuments({ phone: '9876543210' })).toBe(0);
+    // The job and its invoice stay, hidden from the app.
+    const job = await Job.findOne({ 'app.ref': ref }).lean();
+    expect(job?.app?.invoice).toBeTruthy();
+    expect(job?.app?.accountDeletedAt).toBeTruthy();
+
+    // Logging in again starts an empty account.
+    const me = await ok('get', '/me');
+    expect(me.name).toBe('');
+    expect(me.wallet.balance).toBe(0);
+    expect((await ok('get', '/bookings?scope=past')).bookings).toEqual([]);
+    expect((await ok('get', '/addresses')).addresses).toEqual([]);
+    await expectCode('get', `/bookings/${ref}`, undefined, 'NOT_FOUND');
+  });
+
+  it('signing up again doesn’t bring back first-booking offers', async () => {
+    const a = await customer('9876543210');
+    await completed(req(a, { service: '3m-wax-exterior', coupon: 'FIRST100' }));
+    await ok('delete', '/me');
+    const b = await customer('9876543210');
+    expect((await quote(req(b, { coupon: 'FIRST50', day: wed }))).coupon.reason).toBe('Only for a first booking');
+    expect((await ok('get', '/me')).canAddFriendCode).toBe(false);
+  });
+
+  it('is refused while a booking is coming up', async () => {
+    const a = await customer('9876543210');
+    await book(req(a));
+    const e = await expectCode('delete', '/me', undefined, 'CHANGE_NOT_ALLOWED');
+    expect(e.message).toContain('Cancel it first');
+    expect(await AppCustomer.exists({ phone: '9876543210' })).toBeTruthy();
+  });
+
+  it('a friend’s reward doesn’t go to a deleted account', async () => {
+    await customer('9000000001');
+    const code = (await ok('get', '/me')).referralCode;
+    const b = await customer('9000000002');
+    await ok('put', '/me', { referralCode: code });
+    signIn('9000000001');
+    await ok('delete', '/me');
+    signIn('9000000002');
+    await completed(req(b));
+    expect(await CreditEntry.countDocuments({ phone: '9000000001' })).toBe(0);
   });
 });
 

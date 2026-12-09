@@ -2,7 +2,8 @@
 
 import Job from '../../models/Job';
 import { CatalogPlan, CatalogService } from '../models/catalog';
-import { AppAddress, AppCustomer, Coupon, CreditEntry } from '../models/customer';
+import { AppAddress, AppCustomer, AppMessage, Coupon, CreditEntry, PlanSubscription } from '../models/customer';
+import { deleteFirebaseUser } from '../auth';
 import { ApiCode, ApiError, invalid } from '../errors';
 import { couponConditions, couponHeadline } from '../rules/pricing';
 import { hhmm } from '../time';
@@ -121,6 +122,48 @@ export const updateMe = async (
   }
   await c.save();
   return me(phone);
+};
+
+// ── Deleting the account ──────────────────────────────────────────────────────
+
+/**
+ * Deletes the customer's app account (Play Store rule): profile, saved
+ * addresses, CleanCredit, plans that ended, WhatsApp message log and the
+ * Firebase login. Past bookings stay for the accounts (GST invoices) but no
+ * app account sees them again. Which offers the number has used is kept, so
+ * a one-time offer can't be taken again by signing up again.
+ * Refused while a booking is coming up or a plan is running.
+ */
+export const deleteAccount = async (phone: string) => {
+  const c = await AppCustomer.findOne({ phone });
+  if (!c) return { deleted: true };
+  const jobs = await Job.find({ source: 'app', 'app.phone': phone, 'app.accountDeletedAt': null })
+    .select('_id status workerId app')
+    .lean();
+  if (jobs.some((j) => isUpcoming(appState(j)))) {
+    throw new ApiError(
+      ApiCode.changeNotAllowed,
+      'You have a booking coming up. Cancel it first, then delete your account.'
+    );
+  }
+  if ((await myPlans(phone)).some((p) => p.status === 'active' || p.status === 'pendingFirstVisit')) {
+    throw new ApiError(ApiCode.changeNotAllowed, 'Your monthly plan is still running. Cancel it first, then delete your account.');
+  }
+  // The login first: if that fails, nothing is deleted and they can try again.
+  if (c.firebaseUid) await deleteFirebaseUser(c.firebaseUid);
+  await Job.updateMany(
+    { source: 'app', 'app.phone': phone, 'app.accountDeletedAt': null },
+    { $set: { 'app.accountDeletedAt': new Date(), 'app.addressId': null } }
+  );
+  await Promise.all([
+    AppAddress.deleteMany({ phone }),
+    CreditEntry.deleteMany({ phone }),
+    PlanSubscription.deleteMany({ phone }),
+    AppMessage.deleteMany({ phone }),
+  ]);
+  await AppCustomer.deleteOne({ _id: c._id });
+  console.info(`[app api] an app account was deleted (${jobs.length} past bookings kept for the accounts)`);
+  return { deleted: true };
 };
 
 // ── Addresses ─────────────────────────────────────────────────────────────────

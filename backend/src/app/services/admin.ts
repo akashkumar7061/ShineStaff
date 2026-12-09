@@ -324,7 +324,10 @@ export const completionEffects = async (j: JobDoc, method: 'cash' | 'upi' | null
     const r = await AppCustomer.updateOne({ _id: c._id, referralRewarded: false }, { $set: { referralRewarded: true } });
     if (r.modifiedCount === 1) {
       await addCredit(s, a.phone, s.referralReward, 'referral', 'Referral reward', { bookingRef: ref });
-      await addCredit(s, c.referredBy, s.referralReward, 'referral', 'A friend joined with your code');
+      // Not to an account that was deleted since.
+      if (await AppCustomer.exists({ phone: c.referredBy })) {
+        await addCredit(s, c.referredBy, s.referralReward, 'referral', 'A friend joined with your code');
+      }
     }
   }
   if (a.planSubId) {

@@ -203,6 +203,7 @@ export const appRouter = (): Router => {
       });
     })
   );
+  r.delete('/me', send((req) => profile.deleteAccount(phoneOf(req))));
   r.get('/addresses', send(async (req) => ({ addresses: await profile.addresses(phoneOf(req)) })));
   r.post('/addresses', send((req) => profile.addAddress(phoneOf(req), addressIn(req.body)), 201));
   r.put('/addresses/:id', send((req) => profile.updateAddress(phoneOf(req), req.params.id, addressIn(req.body))));

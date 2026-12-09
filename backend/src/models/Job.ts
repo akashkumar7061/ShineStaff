@@ -128,6 +128,9 @@ export interface IJobApp {
   adminReminder?: { key: string; at: Date; count: number } | null;
   unableToServe: boolean; // admin rejected the request (shown as such)
   invoice?: { number: string; url: string } | null;
+  /** The customer deleted their app account: the job stays for the
+   *  accounts (invoice), but no app account sees it any more. */
+  accountDeletedAt?: Date | null;
 }
 
 const JobSchema = new Schema<IJob>({
@@ -238,6 +241,7 @@ const JobSchema = new Schema<IJob>({
       notes: { type: String, default: '' },
       recipient: { type: Schema.Types.Mixed, default: null },
       bill: { type: Schema.Types.Mixed, required: true },
+      accountDeletedAt: { type: Date, default: null },
       couponCode: { type: String, default: null },
       creditUsed: { type: Number, default: 0 },
       planSubId: { type: Schema.Types.ObjectId, ref: 'AppPlanSubscription', default: null },

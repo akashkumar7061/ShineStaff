@@ -45,6 +45,18 @@ const firebaseVerifier = async (): Promise<Verify> => {
   return verifier;
 };
 
+/** Deletes the customer's Firebase login (account deletion). Nothing to do
+ *  without Firebase (dev logins). */
+export const deleteFirebaseUser = async (uid: string): Promise<void> => {
+  await firebaseVerifier();
+  const admin = (await import('firebase-admin')).default;
+  try {
+    await admin.auth().deleteUser(uid);
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'auth/user-not-found') throw e;
+  }
+};
+
 /** Warns at start-up when the app API can't log customers in. */
 export const checkAppAuth = (): void => {
   if (process.env.APP_AUTH_DEV === 'true' && !devAuthEnabled()) {

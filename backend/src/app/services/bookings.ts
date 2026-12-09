@@ -254,10 +254,14 @@ const addressFor = async (s: IAppSettings, phone: string, r: BookingIn): Promise
 
 // ── Jobs of a customer ────────────────────────────────────────────────────────
 
-const appJobs = (filter: Record<string, unknown>) => Job.find({ source: 'app', ...filter });
+/** The jobs an app account sees: not those of a deleted account. */
+const appJobs = (filter: Record<string, unknown>) =>
+  Job.find({ source: 'app', 'app.accountDeletedAt': null, ...filter });
 
 export const isFirstBooking = async (phone: string, excludeJobId?: string): Promise<boolean> => {
-  const jobs = await appJobs({ 'app.phone': phone }).select('_id status workerId app').lean();
+  // Counts a deleted account's bookings too: signing up again doesn't make
+  // the number new for first-booking offers.
+  const jobs = await Job.find({ source: 'app', 'app.phone': phone }).select('_id status workerId app').lean();
   return !jobs.some(
     (j) =>
       String(j._id) !== excludeJobId &&
@@ -774,6 +778,7 @@ export const ownJob = async (phone: string, ref: string): Promise<JobDoc> => {
   const j = await Job.findOne({ source: 'app', 'app.ref': ref });
   if (!j) throw new ApiError(ApiCode.notFound, 'Booking not found.');
   if (j.app!.phone !== phone) throw new ApiError(ApiCode.notYours, 'Booking not found.');
+  if (j.app!.accountDeletedAt) throw new ApiError(ApiCode.notFound, 'Booking not found.');
   return j;
 };
 
