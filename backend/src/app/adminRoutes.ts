@@ -13,6 +13,7 @@ import { bookingIn } from './routes';
 import { availability } from './services/bookings';
 import * as admin from './services/admin';
 import * as cat from './services/adminCatalog';
+import { customerDetail, listCustomers } from './services/adminCustomers';
 import { dayBoard, rainForDay } from './services/dayBoard';
 import { invoicePdfFor } from './services/invoices';
 import mongoose from 'mongoose';
@@ -67,6 +68,13 @@ export const appAdminRouter = (): Router => {
   r.use(authenticateJWT as never, authorizeRoles('admin') as never);
 
   // ── Inbox and bookings ──────────────────────────────────────────────────────
+  // ── App customers (read-only) ───────────────────────────────────────────────
+  r.get(
+    '/customers',
+    run(async (req) => listCustomers({ q: str(req.query.q), page: Number(str(req.query.page)) || 1 }))
+  );
+  r.get('/customers/:phone', run(async (req) => customerDetail(req.params.phone)));
+
   r.get('/inbox', run(async () => ({ items: await admin.inbox() })));
   r.get('/inbox/count', run(async () => ({ count: (await admin.inbox()).length })));
   r.get(
