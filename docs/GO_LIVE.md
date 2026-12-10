@@ -77,10 +77,12 @@ Watch Render → `shinestaff-backend` → Logs while it starts. Expected lines:
 
 Then check, in this order:
 
-1. **The team's normal work still works.** Admin logs in, the job list loads, a worker logs in and sees
+1. **Expected once:** if the QR security password on live is still the old default (`admin123`), the
+   admin is let in and asked to set a new one on the QR screen. Set it; `admin123` is no longer accepted.
+2. **The team's normal work still works.** Admin logs in, the job list loads, a worker logs in and sees
    their jobs, a QR scan or attendance works. If any of these break, roll back (step 7) first, debug later.
-2. `GET https://shinestaff-backend.onrender.com/api/app/v1/config` answers with working hours.
-3. A fake login is refused: a request with `Authorization: Bearer dev:9000000009` must answer
+3. `GET https://shinestaff-backend.onrender.com/api/app/v1/config` answers with working hours.
+4. A fake login is refused: a request with `Authorization: Bearer dev:9000000009` must answer
    `AUTH_REQUIRED`, not bookings. If it answers bookings, `APP_AUTH_DEV` is set: remove it at once.
 
 ## 5. Live data before any customer (owner, in the admin panel)
@@ -115,7 +117,8 @@ After the first internal-testing upload, add the Play **App signing** SHA-1 and 
 ## 7. If something breaks: rollback
 
 - **Code:** Render → `shinestaff-backend` → Events → the previous deploy → **Rollback**. The old
-  version ignores the new app fields, so it runs on the same database. Revert the merge on `main`
+  version ignores the new app fields, so it runs on the same database (app jobs already in the "on the
+  way" or "missed" state can't be edited by the old admin panel until the new version is back). Revert the merge on `main`
   afterwards, so the next push doesn't deploy it again.
 - **Data:** restore the step 1 backup only if data was actually damaged, and only with the owner;
   a restore loses everything written after the backup time.
