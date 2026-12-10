@@ -10,7 +10,7 @@
 import WhatsAppSetting from '../../models/WhatsAppSetting';
 import Job from '../../models/Job';
 import { AppMessage, IAppMessage } from '../models/customer';
-import { invoiceUrl } from '../invoice/invoice';
+import { invoiceFileUrl } from '../invoice/invoice';
 import { TemplateKey, TEMPLATES } from './templates';
 
 export const MAX_ATTEMPTS = 3;
@@ -58,7 +58,7 @@ export const metaPayload = async (m: Pick<IAppMessage, 'phone' | 'template' | 'p
       parameters: [
         {
           type: 'document',
-          document: { link: invoiceUrl(job.app.ref), filename: `CleanCruisers-invoice-${job.app.invoice.number.replace(/[^A-Za-z0-9-]/g, '-')}.pdf` },
+          document: { link: invoiceFileUrl(job.app.ref), filename: `CleanCruisers-invoice-${job.app.invoice.number.replace(/[^A-Za-z0-9-]/g, '-')}.pdf` },
         },
       ],
     });

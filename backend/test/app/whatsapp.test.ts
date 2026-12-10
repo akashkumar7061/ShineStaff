@@ -24,7 +24,7 @@ import { processMessageQueue, setFetchForTests } from '../../src/app/whatsapp/se
 import { renderTemplate, TEMPLATES, paramCount, TemplateKey } from '../../src/app/whatsapp/templates';
 import { handSentText } from '../../src/app/whatsapp/manual';
 import { queueAdminWhatsApp, queuePlanEndingReminders } from '../../src/app/whatsapp/reminders';
-import { invoiceData, invoiceSig, rupeesInWords, stateOfPincode, taxSplit } from '../../src/app/invoice/invoice';
+import { invoiceCode, invoiceData, invoiceSig, invoiceUrl, refOfInvoiceCode, rupeesInWords, stateOfPincode, taxSplit } from '../../src/app/invoice/invoice';
 
 useTestDb();
 
@@ -167,23 +167,24 @@ describe('sending', () => {
     const inv = sent.find((x) => x.body.template.name === 'cc_invoice')!;
     const header = inv.body.template.components[0];
     expect(header.type).toBe('header');
-    expect(header.parameters[0].document.link).toBe(
-      `https://shinestaff.example.invalid/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`
-    );
+    expect(header.parameters[0].document.link).toBe(`https://shinestaff.example.invalid/api/app/v1/i/${invoiceCode(ref)}`);
     expect(inv.body.template.components[1].parameters.map((p: { text: string }) => p.text)).toEqual(['CC/26-27/000001', ref, '449', '22']);
   });
 
-  it('test mode: the invoice message to send by hand carries the PDF link', async () => {
+  it('test mode: the invoice message to send by hand carries the PDF link and no emoji', async () => {
     const ref = await book();
     await finish(ref);
     const m = (await AppMessage.findOne({ template: 'invoice' }).lean())!;
     expect(m.text).toContain('🧾 GST invoice CC/26-27/000001 · booking');
     expect(m.text).not.toContain('Invoice (PDF)'); // the Meta template itself has the PDF as a header
-    expect(handSentText(m, ref)).toBe(
-      `${m.text}\n\n📄 Invoice (PDF): https://shinestaff.example.invalid/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`
-    );
+    const hand = handSentText(m, ref);
+    expect(hand.startsWith('*Your car is ready!*\nThank you for choosing CleanCruisers.\n\nGST invoice CC/26-27/000001')).toBe(true);
+    expect(hand.endsWith(`\n\nInvoice (PDF): https://shinestaff.example.invalid/api/app/v1/i/${invoiceCode(ref)}`)).toBe(true);
     const c = (await AppMessage.findOne({ template: 'booking_confirmed' }).lean())!;
-    expect(handSentText(c, ref)).toBe(c.text);
+    const cHand = handSentText(c, ref);
+    expect(cHand).toContain('*Booking confirmed*\n\nExterior + Interior Wash');
+    expect(cHand).toContain('Estimated bill: *₹449*');
+    expect(cHand).not.toMatch(/\p{Extended_Pictographic}|\uFE0F/u);
   });
 
   it('a failed send retries up to 3 times; the admin can send it again', async () => {
@@ -237,7 +238,10 @@ describe('GST invoice', () => {
     const before = await request(server).get(`/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`);
     expect(before.status).toBe(404);
     const done = await finish(ref);
-    expect(done.invoice?.url).toContain(`/invoices/${ref}.pdf?sig=`);
+    expect(done.invoice?.url).toBe(`https://shinestaff.example.invalid/api/app/v1/i/${invoiceCode(ref)}`);
+    expect((await request(server).get(`/api/app/v1/i/${invoiceCode(ref)}`)).status).toBe(200);
+    expect((await request(server).get(`/api/app/v1/i/${ref}-wrongwrongwrong1`)).status).toBe(404);
+    expect((await request(server).get(`/api/app/v1/i/${ref}`)).status).toBe(404);
     expect((await request(server).get(`/api/app/v1/invoices/${ref}.pdf?sig=wrongwrongwrongwrongwrongwrong12`)).status).toBe(404);
     const pdf = await request(server).get(`/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`).buffer(true).parse((res, cb) => {
       const chunks: Buffer[] = [];
@@ -325,5 +329,69 @@ describe('GST in the app bill', () => {
         .body.quote.bill.gst;
     expect(await q(a1.body.id)).toEqual({ taxable: 381, cgst: 34, sgst: 34, rate: 18 });
     expect(await q(a2.body.id)).toEqual({ taxable: 381, cgst: 0, sgst: 0, igst: 68, rate: 18 });
+  });
+});
+
+describe('invoice link and the "invoice not sent" safety net', () => {
+  it('short code: only the right signature opens it; the website link when INVOICE_LINK_BASE is set', () => {
+    const code = invoiceCode('CC-ABC12345');
+    expect(code).toMatch(/^CC-ABC12345-[A-Za-z0-9_-]{16}$/);
+    expect(refOfInvoiceCode(code)).toBe('CC-ABC12345');
+    expect(refOfInvoiceCode(code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A'))).toBeNull();
+    expect(refOfInvoiceCode('CC-OTHER123' + code.slice(11))).toBeNull();
+    expect(refOfInvoiceCode('short')).toBeNull();
+    expect(refOfInvoiceCode(undefined)).toBeNull();
+    process.env.INVOICE_LINK_BASE = 'https://cleancruisers.in/invoice/';
+    try {
+      expect(invoiceUrl('CC-ABC12345')).toBe(`https://cleancruisers.in/invoice/${code}`);
+    } finally {
+      delete process.env.INVOICE_LINK_BASE;
+    }
+    expect(invoiceSig('CC-ABC12345').startsWith(code.slice(-16))).toBe(true);
+  });
+
+  it('test mode: a finished booking waits in the Inbox until the invoice is sent; alerts start after 5 minutes', async () => {
+    const { remindWaitingItems } = await import('../../src/app/inboxReminders');
+    const ref = await book();
+    nowT = istDate(tue, 600);
+    await finish(ref);
+    const items = await admin.inbox();
+    const it = items.find((i) => i.kind === 'invoiceNotSent')!;
+    expect(it.booking.ref).toBe(ref);
+    expect(it.whatsapp?.phone).toBe(`91${phone}`);
+    expect(it.whatsapp?.text).toContain(`/api/app/v1/i/${invoiceCode(ref)}`);
+    expect(it.whatsapp?.text).not.toMatch(/\p{Extended_Pictographic}/u);
+
+    nowT = istDate(tue, 604);
+    expect(await remindWaitingItems()).toBe(0);
+    nowT = istDate(tue, 605);
+    expect(await remindWaitingItems()).toBe(1);
+    nowT = istDate(tue, 610);
+    expect(await remindWaitingItems()).toBe(0); // next one 15 minutes later
+    nowT = istDate(tue, 620);
+    expect(await remindWaitingItems()).toBe(1);
+
+    const res = await request(server).post(`/api/app-admin/bookings/${ref}/invoice-sent`).set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+    expect((await admin.inbox()).some((i) => i.kind === 'invoiceNotSent')).toBe(false);
+    nowT = istDate(tue, 640);
+    expect(await remindWaitingItems()).toBe(0);
+  });
+
+  it('when the server sends WhatsApp itself, only a failed invoice message shows up', async () => {
+    await live();
+    const ref = await book();
+    nowT = istDate(tue, 600);
+    await finish(ref);
+    expect((await admin.inbox()).some((i) => i.kind === 'invoiceNotSent')).toBe(false);
+    await AppMessage.updateOne({ template: 'invoice' }, { $set: { status: 'failed' } });
+    expect((await admin.inbox()).find((i) => i.kind === 'invoiceNotSent')?.booking.ref).toBe(ref);
+  });
+
+  it('marking an invoice as sent needs an invoice and an admin', async () => {
+    const ref = await book();
+    const early = await request(server).post(`/api/app-admin/bookings/${ref}/invoice-sent`).set('Authorization', `Bearer ${adminToken}`);
+    expect(early.status).toBe(409);
+    expect((await request(server).post(`/api/app-admin/bookings/${ref}/invoice-sent`)).status).toBe(401);
   });
 });

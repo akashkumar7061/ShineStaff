@@ -95,6 +95,17 @@ export const appAdminRouter = (): Router => {
       })
       .catch(next);
   });
+  // The admin sent the invoice from their own WhatsApp: it leaves the Inbox.
+  r.post(
+    '/bookings/:ref/invoice-sent',
+    run(
+      async (req) => {
+        await admin.markInvoiceSent(req.params.ref);
+        return { ok: true };
+      },
+      (req) => ({ action: 'APP_INVOICE_SENT_BY_HAND', summary: `Sent the invoice for ${req.params.ref} on WhatsApp` })
+    )
+  );
   r.get('/bookings/:ref/workers', run(async (req) => ({ workers: await admin.workerOptions(req.params.ref) })));
   r.get('/bookings/:ref/free-slots', run(async (req) => ({ slots: await admin.nextFreeSlots(req.params.ref, 3) })));
 

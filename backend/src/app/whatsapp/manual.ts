@@ -34,11 +34,17 @@ export const manualWhatsApp = async (ref: string, since: Date): Promise<ManualWh
   return { phone: `91${m.phone}`, text: handSentText(m, job.app?.ref) };
 };
 
+/** Emoji and the invisible marks that go with them (variation selector, joiner). */
+const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}]+ ?/gu;
+
 /**
- * The text to send by hand for a queued message. A hand-sent message can't
- * carry the invoice PDF, so the invoice goes as a link.
+ * The text to send by hand for a queued message. WhatsApp on a computer turns
+ * emoji passed in a wa.me link into "�", so they are left out (the server's
+ * own WhatsApp messages keep them). A hand-sent message can't carry the
+ * invoice PDF, so the invoice goes as a link.
  */
 export const handSentText = (m: { template: string; text: string }, ref: string | null | undefined): string => {
-  const base = (process.env.PUBLIC_BASE_URL ?? '').trim();
-  return m.template === 'invoice' && base && ref ? `${m.text}\n\n📄 Invoice (PDF): ${invoiceUrl(ref)}` : m.text;
+  const text = m.text.replace(EMOJI, '').replace(/^[ \t]+/gm, '');
+  const linked = Boolean((process.env.INVOICE_LINK_BASE ?? '').trim() || (process.env.PUBLIC_BASE_URL ?? '').trim());
+  return m.template === 'invoice' && linked && ref ? `${text}\n\nInvoice (PDF): ${invoiceUrl(ref)}` : text;
 };

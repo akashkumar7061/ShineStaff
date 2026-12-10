@@ -10,7 +10,7 @@ import { isDateKey, parseHhmm } from './time';
 import { AddressIn } from './services/common';
 import * as bookings from './services/bookings';
 import * as profile from './services/profile';
-import { verifyInvoiceSig } from './invoice/invoice';
+import { refOfInvoiceCode, verifyInvoiceSig } from './invoice/invoice';
 import { invoicePdfFor } from './services/invoices';
 
 type Handler = (req: AppRequest, res: Response) => Promise<unknown>;
@@ -169,12 +169,12 @@ export const appRouter = (): Router => {
 
   // The GST invoice PDF: opened from WhatsApp and the app without a login;
   // the link's signature makes it unguessable.
-  r.get('/invoices/:ref.pdf', (req: Request, res: Response, next: NextFunction) => {
-    if (!verifyInvoiceSig(req.params.ref, req.query.sig)) {
+  const sendInvoice = (ref: string | null, res: Response, next: NextFunction) => {
+    if (!ref) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.', details: {} } });
       return;
     }
-    invoicePdfFor(req.params.ref)
+    invoicePdfFor(ref)
       .then((inv) => {
         if (!inv) {
           res.status(404).json({ error: { code: 'NOT_FOUND', message: 'The bill is ready after the service.', details: {} } });
@@ -186,7 +186,12 @@ export const appRouter = (): Router => {
         res.send(inv.pdf);
       })
       .catch(next);
-  });
+  };
+  // Old long link (?sig=…) and the short one (/i/CC-XXXX-<signature>).
+  r.get('/invoices/:ref.pdf', (req: Request, res: Response, next: NextFunction) =>
+    sendInvoice(verifyInvoiceSig(req.params.ref, req.query.sig) ? req.params.ref : null, res, next)
+  );
+  r.get('/i/:code', (req: Request, res: Response, next: NextFunction) => sendInvoice(refOfInvoiceCode(req.params.code), res, next));
 
   r.use(requireCustomer as never);
 

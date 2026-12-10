@@ -13,7 +13,9 @@ import Settings from '../../models/Settings';
 import { legKm } from './distance';
 import { AppSettings } from '../models/AppSettings';
 import { CarType } from '../models/catalog';
-import { AppCustomer, ClosedDay, PlanSubscription } from '../models/customer';
+import { AppCustomer, AppMessage, ClosedDay, PlanSubscription } from '../models/customer';
+import WhatsAppSetting from '../../models/WhatsAppSetting';
+import { handSentText, ManualWhatsApp } from '../whatsapp/manual';
 import { AdminError } from '../errors';
 import { CAR_NAMES } from '../rules/pricing';
 import { renderMessage } from '../messageTemplates';
@@ -618,19 +620,59 @@ export const adminView = async (j: JobDoc) => {
 };
 export type AdminBookingView = Awaited<ReturnType<typeof adminView>>;
 
-export type InboxKind = 'newRequest' | 'customerRequest' | 'reassign' | 'needsNewTime' | 'carSizeWaiting';
+export type InboxKind = 'newRequest' | 'customerRequest' | 'reassign' | 'needsNewTime' | 'carSizeWaiting' | 'invoiceNotSent';
+
+/** How far back the Inbox looks for invoices still to send. */
+export const INVOICE_LOOKBACK_DAYS = 7;
+
+/**
+ * Completed app bookings whose invoice hasn't reached the customer. While
+ * WhatsApp is in test mode, until an admin sends it by hand; once the server
+ * sends WhatsApp itself, only when that message failed.
+ */
+export const invoicesNotSent = async () => {
+  const testMode = (await WhatsAppSetting.findOne({ settingId: 'global' }).select('useMockApi').lean())?.useMockApi ?? true;
+  const jobs = await Job.find({
+    source: 'app',
+    status: 'completed',
+    'app.accountDeletedAt': null,
+    'app.invoice': { $ne: null },
+    'app.invoiceHandSentAt': null,
+    completedAt: { $gte: new Date(now().getTime() - INVOICE_LOOKBACK_DAYS * 24 * 3_600_000) },
+  });
+  if (testMode) return jobs;
+  const failed = await AppMessage.find({ template: 'invoice', status: 'failed', jobId: { $in: jobs.map((j) => j._id) } })
+    .select('jobId')
+    .lean();
+  const ids = new Set(failed.map((m) => String(m.jobId)));
+  return jobs.filter((j) => ids.has(String(j._id)));
+};
+
+/** The invoice message for an admin to send by hand from their WhatsApp. */
+const invoiceDraft = async (j: IJob & { _id: unknown }): Promise<ManualWhatsApp | null> => {
+  const a = j.app!;
+  const m = await AppMessage.findOne({ jobId: j._id, template: 'invoice', phone: a.phone }).sort({ _id: -1 }).select('text template').lean();
+  return m ? { phone: `91${a.phone}`, text: handSentText(m, a.ref) } : null;
+};
+
+/** The admin sent the invoice by hand: it leaves the Inbox. */
+export const markInvoiceSent = async (ref: string): Promise<void> => {
+  const j = await jobByRef(ref);
+  if (!j.app!.invoice) throw new AdminError(`No invoice yet for ${ref}`);
+  await Job.updateOne({ _id: j._id }, { $set: { 'app.invoiceHandSentAt': now() } });
+};
 
 /**
  * Everything that needs a decision, most urgent first: overdue requests,
  * then by how long they have waited.
  */
-export const inbox = async (): Promise<Array<{ kind: InboxKind; booking: AdminBookingView }>> => {
+export const inbox = async (): Promise<Array<{ kind: InboxKind; booking: AdminBookingView; whatsapp?: ManualWhatsApp | null }>> => {
   const t = now();
   const jobs = await Job.find({
     source: 'app',
     status: { $in: ['pending', 'accepted', 'pending_reschedule', 'postponed', 'on_the_way'] },
   });
-  const items: Array<{ kind: InboxKind; booking: AdminBookingView }> = [];
+  const items: Array<{ kind: InboxKind; booking: AdminBookingView; whatsapp?: ManualWhatsApp | null }> = [];
   for (const j of jobs) {
     const a = j.app!;
     const state = appState(j);
@@ -641,6 +683,13 @@ export const inbox = async (): Promise<Array<{ kind: InboxKind; booking: AdminBo
     else if (state === 'rescheduleNeeded' && (!a.offer || !(new Date(a.offer.expiresAt) > t))) kind = 'needsNewTime';
     else if (a.pendingChange && !(new Date(a.pendingChange.expiresAt) > t)) kind = 'carSizeWaiting';
     if (kind) items.push({ kind, booking: await adminView(j) });
+  }
+  for (const j of await invoicesNotSent()) {
+    const view = await adminView(j);
+    // Waiting since the service ended, not since the booking was made.
+    const done = j.completedAt ? new Date(j.completedAt) : t;
+    const waitingMinutes = Math.max(0, Math.round((t.getTime() - done.getTime()) / 60_000));
+    items.push({ kind: 'invoiceNotSent', booking: { ...view, waitingMinutes, overdue: false }, whatsapp: await invoiceDraft(j) });
   }
   items.sort(
     (p, q) => Number(q.booking.overdue) - Number(p.booking.overdue) || q.booking.waitingMinutes - p.booking.waitingMinutes

@@ -36,9 +36,37 @@ export const verifyInvoiceSig = (ref: string, sig: unknown): boolean => {
   return crypto.timingSafeEqual(Buffer.from(invoiceSig(ref)), Buffer.from(sig));
 };
 
-/** Public link to the invoice PDF (no login; the signature makes it unguessable). */
-export const invoiceUrl = (ref: string): string =>
-  `${(process.env.PUBLIC_BASE_URL ?? '').replace(/\/$/, '')}/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`;
+/** Length of the signature in the short link (96 bits: not guessable). */
+export const SHORT_SIG_LENGTH = 16;
+
+const base = (v: string | undefined) => (v ?? '').trim().replace(/\/+$/, '');
+
+/** The short code in an invoice link: the booking ID and a signature. */
+export const invoiceCode = (ref: string): string => `${ref}-${invoiceSig(ref).slice(0, SHORT_SIG_LENGTH)}`;
+
+/** The booking ID of a short invoice code, or null when its signature is wrong. */
+export const refOfInvoiceCode = (code: unknown): string | null => {
+  if (typeof code !== 'string' || code.length < SHORT_SIG_LENGTH + 2) return null;
+  const sig = code.slice(-SHORT_SIG_LENGTH);
+  const ref = code.slice(0, -SHORT_SIG_LENGTH - 1);
+  if (code[code.length - SHORT_SIG_LENGTH - 1] !== '-' || !ref) return null;
+  const want = invoiceSig(ref).slice(0, SHORT_SIG_LENGTH);
+  return crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig.padEnd(SHORT_SIG_LENGTH).slice(0, SHORT_SIG_LENGTH))) ? ref : null;
+};
+
+/** The server's own link to the invoice PDF (WhatsApp fetches the PDF from here). */
+export const invoiceFileUrl = (ref: string): string =>
+  `${base(process.env.PUBLIC_BASE_URL)}/api/app/v1/i/${invoiceCode(ref)}`;
+
+/**
+ * The link customers see (app, WhatsApp text): on the website when
+ * INVOICE_LINK_BASE is set (e.g. https://cleancruisers.in/invoice, which the
+ * website passes on to this server), else the server's own link.
+ */
+export const invoiceUrl = (ref: string): string => {
+  const site = base(process.env.INVOICE_LINK_BASE);
+  return site ? `${site}/${invoiceCode(ref)}` : invoiceFileUrl(ref);
+};
 
 // ── States ────────────────────────────────────────────────────────────────────
 

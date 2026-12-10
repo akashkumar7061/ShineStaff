@@ -24,7 +24,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-type Kind = 'newRequest' | 'customerRequest' | 'reassign' | 'needsNewTime' | 'carSizeWaiting';
+type Kind = 'newRequest' | 'customerRequest' | 'reassign' | 'needsNewTime' | 'carSizeWaiting' | 'invoiceNotSent';
 
 interface Slot {
   date: string;
@@ -52,6 +52,7 @@ const KIND_LABEL: Record<Kind, string> = {
   reassign: 'Needs a new worker',
   needsNewTime: 'Needs a new time',
   carSizeWaiting: 'Car size: no answer',
+  invoiceNotSent: 'Invoice not sent',
 };
 
 const errMsg = (e: any) => e?.response?.data?.message || 'Something went wrong. Please try again.';
@@ -80,6 +81,63 @@ const waLink = (w: WhatsAppDraft) => `https://wa.me/${w.phone}?text=${encodeURIC
 
 /** Opens the chat with the message typed, always in the same tab. False if the browser blocked it. */
 const openWhatsApp = (w: WhatsAppDraft): boolean => Boolean(window.open(waLink(w), 'cc-whatsapp'));
+
+// ── Invoice still to send ─────────────────────────────────────────────────────
+
+/** A finished booking whose invoice the customer hasn't got: one tap sends it from the admin's WhatsApp. */
+const InvoiceCard: React.FC<{ b: any; whatsapp: WhatsAppDraft | null; onDone: Done }> = ({ b, whatsapp, onDone }) => {
+  const [error, setError] = useState('');
+  const send = async () => {
+    setError('');
+    try {
+      await api.post(`/app-admin/bookings/${b.ref}/invoice-sent`);
+      onDone(`Invoice for ${b.ref} marked as sent.`);
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  };
+  return (
+    <div className="glass-card p-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+          {KIND_LABEL.invoiceNotSent}
+        </span>
+        <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">{b.ref}</span>
+        <span
+          className={`ml-auto rounded-full px-3 py-0.5 text-[10px] font-bold flex items-center gap-1 ${
+            b.waitingMinutes >= 5 ? 'bg-red-500/15 text-red-600 dark:text-red-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+          }`}
+        >
+          <Clock className="h-3 w-3" /> service done {waitText(b.waitingMinutes)} ago
+        </span>
+      </div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">
+        <span className="font-semibold text-slate-800 dark:text-slate-100 text-sm">{b.customerName || 'Customer'}</span> · {b.phone} ·{' '}
+        {b.service.name} · <b>{rupees(b.bill.total)}</b>
+      </div>
+      <p className="text-xs text-slate-500">
+        The service is done but the customer hasn’t got the invoice on WhatsApp yet. Send it now: WhatsApp opens with the message and the
+        invoice link ready, tap Send there.
+      </p>
+      {error && <div className="text-xs font-semibold text-red-600">{error}</div>}
+      {whatsapp ? (
+        <a
+          href={waLink(whatsapp)}
+          target="cc-whatsapp"
+          rel="noreferrer"
+          onClick={send}
+          className="inline-flex btn-blue-gradient rounded-xl px-5 py-2.5 text-xs font-bold text-white items-center gap-2"
+        >
+          <MessageSquare className="h-4 w-4" /> Send invoice on WhatsApp
+        </a>
+      ) : (
+        <button onClick={send} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-xs font-semibold">
+          Mark as sent
+        </button>
+      )}
+    </div>
+  );
+};
 
 // ── One card ──────────────────────────────────────────────────────────────────
 
@@ -726,7 +784,7 @@ const WorkerOff: React.FC<{ onClose: () => void; onDone: (msg: string) => void }
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 const AdminAppInbox: React.FC = () => {
-  const [items, setItems] = useState<Array<{ kind: Kind; booking: any }>>([]);
+  const [items, setItems] = useState<Array<{ kind: Kind; booking: any; whatsapp?: WhatsAppDraft | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   // The last customer message to send by hand, kept so it can be sent again
@@ -830,7 +888,7 @@ const AdminAppInbox: React.FC = () => {
       )}
 
       <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800 pb-px">
-        {(['all', 'newRequest', 'customerRequest', 'reassign', 'needsNewTime', 'carSizeWaiting'] as const).map((k) => (
+        {(['all', 'newRequest', 'customerRequest', 'reassign', 'needsNewTime', 'carSizeWaiting', 'invoiceNotSent'] as const).map((k) => (
           <button
             key={k}
             onClick={() => setFilter(k)}
@@ -853,9 +911,13 @@ const AdminAppInbox: React.FC = () => {
         <div className="glass-card py-16 text-center text-sm text-slate-400">Nothing waiting. New app bookings will appear here with a sound.</div>
       ) : (
         <div className="space-y-4">
-          {shown.map((i) => (
-            <Card key={`${i.booking.ref}-${i.kind}`} kind={i.kind} b={i.booking} onDone={done} />
-          ))}
+          {shown.map((i) =>
+            i.kind === 'invoiceNotSent' ? (
+              <InvoiceCard key={`${i.booking.ref}-${i.kind}`} b={i.booking} whatsapp={i.whatsapp ?? null} onDone={(m) => done(m)} />
+            ) : (
+              <Card key={`${i.booking.ref}-${i.kind}`} kind={i.kind} b={i.booking} onDone={done} />
+            )
+          )}
         </div>
       )}
 

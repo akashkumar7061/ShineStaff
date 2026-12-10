@@ -45,6 +45,7 @@ into chat, code or git.
 | `FIREBASE_SERVICE_ACCOUNT` | the Firebase service-account JSON, whole | Same Firebase project as staging (`cleancruisers-53282`) is fine. |
 | `PUBLIC_BASE_URL` | `https://shinestaff-backend.onrender.com` | Used in invoice links. |
 | `INVOICE_LINK_SECRET` | a new long random value | Set once, never change it, or invoice links already sent stop opening. Not the staging one. |
+| `INVOICE_LINK_BASE` | `https://cleancruisers.in/invoice` | Invoice links customers see go through the website (short, our own name). Set it only after the website with the `/invoice/*` rule is live; until then leave it out and links use the server address. Check: open an invoice link from the App Inbox and the PDF opens. |
 | `CORS_ORIGINS` | the live admin site address on Vercel, e.g. `https://<admin-site>.vercel.app` | Exact address, no trailing `/`. If the admin panel stops loading data after the deploy, this is the first thing to check. Leaving it empty works but lets any website call the server. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | a new pair (`npx web-push generate-vapid-keys`) | Browser notifications for admins and workers. Optional for day one. |
 

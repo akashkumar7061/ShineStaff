@@ -136,3 +136,7 @@ CleanCruisers app: {{1}}. Open the App Inbox in ShineStaff.
    each message: it opens WhatsApp with the text ready, and the invoice goes as a PDF link.
 3. Watch App Catalog & Rules → WhatsApp messages. A message that fails (for example "template not
    approved") retries up to 3 times and can be sent again from there.
+
+## Invoice safety net
+
+When a booking is completed and the customer hasn't got the invoice on WhatsApp (test mode: nobody sent it by hand yet; live: the message failed), the App Inbox shows an **Invoice not sent** card with a one-tap **Send invoice on WhatsApp** button. If it is still waiting 5 minutes after the service, the admins get an alert (sound, phone notification, WhatsApp), then every 15 minutes, at most 4 more times, until an hour after closing time. Messages sent by hand leave out emoji, because WhatsApp on a computer shows them as "�".

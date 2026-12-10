@@ -128,6 +128,8 @@ export interface IJobApp {
   adminReminder?: { key: string; at: Date; count: number } | null;
   unableToServe: boolean; // admin rejected the request (shown as such)
   invoice?: { number: string; url: string } | null;
+  /** When an admin sent the invoice by hand (WhatsApp test mode, or the automatic send failed). */
+  invoiceHandSentAt?: Date | null;
   /** The customer deleted their app account: the job stays for the
    *  accounts (invoice), but no app account sees it any more. */
   accountDeletedAt?: Date | null;
@@ -254,6 +256,7 @@ const JobSchema = new Schema<IJob>({
       adminReminder: { type: Schema.Types.Mixed, default: null },
       unableToServe: { type: Boolean, default: false },
       invoice: { type: Schema.Types.Mixed, default: null },
+      invoiceHandSentAt: { type: Date, default: null },
     }, { _id: false }),
     default: undefined
   }

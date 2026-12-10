@@ -702,6 +702,10 @@ const Messages: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
                       href={`https://wa.me/91${m.phone}?text=${encodeURIComponent(m.handText)}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => {
+                        // Sending the invoice by hand takes it off the App Inbox.
+                        if (m.template === 'invoice' && m.ref) api.post(`/app-admin/bookings/${m.ref}/invoice-sent`).catch(() => {});
+                      }}
                       className="block whitespace-nowrap font-bold text-emerald-600"
                     >
                       Send on WhatsApp

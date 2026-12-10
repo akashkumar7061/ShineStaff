@@ -206,7 +206,7 @@ describe('WhatsApp by hand while sending is in test mode', () => {
     const c = await adm('post', `/bookings/${b.ref}/confirm`);
     expect(c.body.whatsapp).toEqual({
       phone: '919876543210',
-      text: expect.stringContaining(`✅ *Booking confirmed*`),
+      text: expect.stringContaining(`*Booking confirmed*\n\nExterior + Interior Wash`),
     });
 
     const b2 = await book(await customer('9876500001'), '11:00');
@@ -220,7 +220,7 @@ describe('WhatsApp by hand while sending is in test mode', () => {
     const r = await adm('post', `/bookings/${b3.ref}/reject`, { reason: 'Fully booked that day' });
     expect(r.body.whatsapp).toEqual({
       phone: '919876500002',
-      text: `💬 *Update on your booking ${b3.ref}*\n\nFully booked that day\n\n– Team CleanCruisers`,
+      text: `*Update on your booking ${b3.ref}*\n\nFully booked that day\n\n– Team CleanCruisers`,
     });
   });
 
