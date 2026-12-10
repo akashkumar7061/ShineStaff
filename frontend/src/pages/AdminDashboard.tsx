@@ -367,6 +367,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ companyFilter, initialT
         setIsUnlocked(true);
         sessionStorage.setItem('shinestaff_dashboard_unlocked', 'true');
         setSecurityPassInput('');
+        if (res.data.needsSetup) alert(res.data.message);
       }
     } catch (err: any) {
       setSecurityPassError(err.response?.data?.message || 'Incorrect security password. Access denied.');

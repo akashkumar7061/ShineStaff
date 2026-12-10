@@ -1,0 +1,596 @@
+{
+  "catalog": {
+    "version": "2026-11-21",
+    "services": [
+      {
+        "id": "wash-full",
+        "category": "wash",
+        "name": "Exterior + Interior Wash",
+        "active": true,
+        "prices": {
+          "hatchback": 449,
+          "sedan": 499,
+          "suv": 549,
+          "luxury": 549
+        },
+        "durationMinutes": {
+          "hatchback": 120,
+          "sedan": 120,
+          "suv": 150,
+          "luxury": 150
+        },
+        "extras": [
+          {
+            "id": "seat",
+            "name": "Seat cleaning",
+            "price": 100,
+            "maxQty": 7,
+            "unit": "seat",
+            "minutes": 15
+          },
+          {
+            "id": "roof",
+            "name": "Roof cleaning",
+            "price": 200,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "door",
+            "name": "Door & dashboard shampoo",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "ac",
+            "name": "AC vent & foam cleaning",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 25
+          },
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "wash-exterior",
+        "category": "wash",
+        "name": "Exterior Wash",
+        "active": true,
+        "prices": {
+          "hatchback": 349,
+          "sedan": 349,
+          "suv": 399,
+          "luxury": 399
+        },
+        "durationMinutes": {
+          "hatchback": 60,
+          "sedan": 60,
+          "suv": 60,
+          "luxury": 60
+        },
+        "extras": [
+          {
+            "id": "seat",
+            "name": "Seat cleaning",
+            "price": 100,
+            "maxQty": 7,
+            "unit": "seat",
+            "minutes": 15
+          },
+          {
+            "id": "roof",
+            "name": "Roof cleaning",
+            "price": 200,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "door",
+            "name": "Door & dashboard shampoo",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "ac",
+            "name": "AC vent & foam cleaning",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 25
+          },
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "wash-interior",
+        "category": "wash",
+        "name": "Interior Clean",
+        "active": true,
+        "prices": {
+          "hatchback": 349,
+          "sedan": 349,
+          "suv": 399,
+          "luxury": 399
+        },
+        "durationMinutes": {
+          "hatchback": 60,
+          "sedan": 60,
+          "suv": 60,
+          "luxury": 60
+        },
+        "extras": [
+          {
+            "id": "seat",
+            "name": "Seat cleaning",
+            "price": 100,
+            "maxQty": 7,
+            "unit": "seat",
+            "minutes": 15
+          },
+          {
+            "id": "roof",
+            "name": "Roof cleaning",
+            "price": 200,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "door",
+            "name": "Door & dashboard shampoo",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "ac",
+            "name": "AC vent & foam cleaning",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 25
+          },
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "wash-bucket",
+        "category": "wash",
+        "name": "Bucket Wash",
+        "active": true,
+        "prices": {
+          "hatchback": 249,
+          "sedan": 249,
+          "suv": 299,
+          "luxury": 299
+        },
+        "durationMinutes": {
+          "hatchback": 60,
+          "sedan": 60,
+          "suv": 60,
+          "luxury": 60
+        },
+        "extras": [
+          {
+            "id": "seat",
+            "name": "Seat cleaning",
+            "price": 100,
+            "maxQty": 7,
+            "unit": "seat",
+            "minutes": 15
+          },
+          {
+            "id": "roof",
+            "name": "Roof cleaning",
+            "price": 200,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "door",
+            "name": "Door & dashboard shampoo",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 60
+          },
+          {
+            "id": "ac",
+            "name": "AC vent & foam cleaning",
+            "price": 250,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 25
+          },
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "dry-cleaning",
+        "category": "detailing",
+        "name": "Interior Dry Cleaning",
+        "active": true,
+        "prices": {
+          "hatchback": 999,
+          "sedan": 999,
+          "suv": 1099,
+          "luxury": 1099
+        },
+        "durationMinutes": {
+          "hatchback": 180,
+          "sedan": 180,
+          "suv": 180,
+          "luxury": 180
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "3m-wax-exterior",
+        "category": "detailing",
+        "name": "3M Wax + Foam Wash",
+        "active": true,
+        "prices": {
+          "hatchback": 649,
+          "sedan": 649,
+          "suv": 749,
+          "luxury": 949
+        },
+        "durationMinutes": {
+          "hatchback": 120,
+          "sedan": 120,
+          "suv": 120,
+          "luxury": 120
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "rubbing-exterior",
+        "category": "detailing",
+        "name": "Rubbing + Foam Wash",
+        "active": true,
+        "prices": {
+          "hatchback": 1599,
+          "sedan": 1599,
+          "suv": 1799,
+          "luxury": 1899
+        },
+        "durationMinutes": {
+          "hatchback": 180,
+          "sedan": 180,
+          "suv": 180,
+          "luxury": 180
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "rubbing-wax-exterior",
+        "category": "detailing",
+        "name": "Rubbing + 3M Wax",
+        "active": true,
+        "prices": {
+          "hatchback": 1699,
+          "sedan": 1699,
+          "suv": 1899,
+          "luxury": 1999
+        },
+        "durationMinutes": {
+          "hatchback": 180,
+          "sedan": 120,
+          "suv": 180,
+          "luxury": 180
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "dryclean-wax-exterior",
+        "category": "detailing",
+        "name": "Dry Cleaning + 3M Wax",
+        "active": true,
+        "prices": {
+          "hatchback": 1499,
+          "sedan": 1499,
+          "suv": 1699,
+          "luxury": 1799
+        },
+        "durationMinutes": {
+          "hatchback": 240,
+          "sedan": 240,
+          "suv": 270,
+          "luxury": 270
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "rubbing-dryclean-exterior",
+        "category": "detailing",
+        "name": "Rubbing + Dry Cleaning",
+        "active": true,
+        "prices": {
+          "hatchback": 2199,
+          "sedan": 2199,
+          "suv": 2399,
+          "luxury": 2499
+        },
+        "durationMinutes": {
+          "hatchback": 300,
+          "sedan": 300,
+          "suv": 300,
+          "luxury": 300
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "full-package",
+        "category": "detailing",
+        "name": "Full Detailing Package",
+        "active": true,
+        "prices": {
+          "hatchback": 2499,
+          "sedan": 2499,
+          "suv": 2699,
+          "luxury": 2799
+        },
+        "durationMinutes": {
+          "hatchback": 300,
+          "sedan": 300,
+          "suv": 300,
+          "luxury": 300
+        },
+        "extras": [
+          {
+            "id": "air-freshener",
+            "name": "Air freshener",
+            "price": 149,
+            "maxQty": 1,
+            "unit": null,
+            "minutes": 10
+          }
+        ]
+      }
+    ],
+    "plans": [
+      {
+        "id": "monthly-3",
+        "name": "Complete Care",
+        "serviceId": "wash-full",
+        "visits": 3,
+        "days": 30,
+        "prices": {
+          "hatchback": 1399,
+          "sedan": 1499,
+          "suv": 1599,
+          "luxury": 1599
+        },
+        "includes": [
+          "Free car dustbin",
+          "Air freshener",
+          "Fixed weekday visit",
+          "Price locked for the month"
+        ],
+        "onlyInAreas": false
+      },
+      {
+        "id": "monthly-bucket",
+        "name": "Bucket Wash Plan",
+        "serviceId": "wash-bucket",
+        "visits": 4,
+        "days": 30,
+        "prices": {
+          "hatchback": 899,
+          "sedan": 899,
+          "suv": 1099,
+          "luxury": 1299
+        },
+        "includes": [
+          "One bucket wash a week"
+        ],
+        "onlyInAreas": true
+      }
+    ]
+  },
+  "materialCost": {
+    "wash-full": 60,
+    "wash-exterior": 40,
+    "wash-interior": 40,
+    "wash-bucket": 20,
+    "dry-cleaning": 200,
+    "3m-wax-exterior": 150,
+    "rubbing-exterior": 150,
+    "rubbing-wax-exterior": 250,
+    "dryclean-wax-exterior": 300,
+    "rubbing-dryclean-exterior": 300,
+    "full-package": 350,
+    "seat": 15,
+    "roof": 20,
+    "door": 25,
+    "ac": 25,
+    "air-freshener": 60
+  },
+  "coupons": [
+    {
+      "code": "FIRST50",
+      "title": "Off your first wash",
+      "flatOff": 50,
+      "percentOff": 0,
+      "minBill": 349,
+      "firstBookingOnly": true,
+      "weekdaysOnly": false,
+      "cars": null,
+      "categories": [
+        "wash"
+      ],
+      "active": true
+    },
+    {
+      "code": "FIRST100",
+      "title": "Off your first booking",
+      "flatOff": 100,
+      "percentOff": 0,
+      "minBill": 649,
+      "firstBookingOnly": true,
+      "weekdaysOnly": false,
+      "cars": null,
+      "categories": null,
+      "active": true
+    },
+    {
+      "code": "WEEKDAY40",
+      "title": "Off a weekday booking",
+      "flatOff": 40,
+      "percentOff": 0,
+      "minBill": 449,
+      "firstBookingOnly": false,
+      "weekdaysOnly": true,
+      "cars": null,
+      "categories": null,
+      "active": true
+    },
+    {
+      "code": "SUVSPECIAL",
+      "title": "Off for SUVs",
+      "flatOff": 0,
+      "percentOff": 10,
+      "minBill": 0,
+      "firstBookingOnly": false,
+      "weekdaysOnly": false,
+      "cars": [
+        "suv"
+      ],
+      "categories": null,
+      "active": true
+    }
+  ],
+  "coveredPincodePrefixes": [
+    "110",
+    "1220",
+    "2013"
+  ],
+  "planPincodes": [
+    "110058",
+    "110059",
+    "110018"
+  ],
+  "settings": {
+    "open": 480,
+    "close": 1080,
+    "firstArrival": 510,
+    "slotStep": 30,
+    "minLeadMinutes": 120,
+    "bookingWindowDays": 14,
+    "travelMinutes": 25,
+    "bufferMinutes": 15,
+    "lunchMinutes": 30,
+    "lunchFrom": 750,
+    "lunchTo": 900,
+    "confirmWithinMinutes": 120,
+    "pendingLimit": 2,
+    "workerCostPerMinute": 1.147098515519568,
+    "travelCostPerTrip": 69,
+    "marginFloor": 60,
+    "gstRate": 18,
+    "cancelFreeHours": 4,
+    "cancelFeeHours": 2,
+    "cancelFee": 100,
+    "cashbackPercent": 5,
+    "creditExpiryDays": 60,
+    "referralReward": 100,
+    "referralMinBill": 449,
+    "rainCredit": 50,
+    "sameBuildingOff": 50,
+    "secondCarOff": 75,
+    "planMissExtensionDays": 7,
+    "offerHours": 12,
+    "changeMinutes": 30
+  }
+}

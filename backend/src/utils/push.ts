@@ -1,14 +1,23 @@
 import webpush from 'web-push';
 import User from '../models/User';
 
-const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || 'BLL0kEmxeZDDOkzWOtmNCSsZR1eW-CTSue6BcqWgNTrhkeOsOinhAVyDbBfdw3ff9cLoD5rUGlZ-Qx_7CPQOBaI';
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '1nNttIooIeSDqyug2M62mHuyQqqg6JJ_zvLS5zg4Y6A';
+// The VAPID key pair signs the browser push messages. It comes only from the
+// server's environment (Render): the private key must never be in the code,
+// or anyone could send notifications in ShineStaff's name. Without it, push
+// is off and the rest of the server works as before.
+// New pair: `npx web-push generate-vapid-keys`.
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+const pushEnabled = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 
-webpush.setVapidDetails(
-  'mailto:support@shinestaff.com',
-  VAPID_PUBLIC_KEY,
-  VAPID_PRIVATE_KEY
-);
+if (pushEnabled) {
+  webpush.setVapidDetails('mailto:support@shinestaff.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+} else if (process.env.NODE_ENV !== 'test') {
+  console.warn('[push] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: browser notifications are off.');
+}
+
+/** The public key browsers subscribe with; null while push is off. */
+export const vapidPublicKey = (): string | null => (pushEnabled ? VAPID_PUBLIC_KEY : null);
 
 export const sendPushNotification = async (
   userId: string,
@@ -16,6 +25,7 @@ export const sendPushNotification = async (
   body: string,
   url: string = '/'
 ) => {
+  if (!pushEnabled) return;
   try {
     const user = await User.findById(userId);
     if (!user || !user.pushSubscriptions || user.pushSubscriptions.length === 0) {

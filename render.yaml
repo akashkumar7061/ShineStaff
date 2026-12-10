@@ -19,3 +19,25 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      # Customer app API (/api/app/v1): Firebase service-account JSON, used to
+      # check the customers' phone logins. Never set APP_AUTH_DEV here.
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
+      # Public address of this server, used in invoice links sent to customers.
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Signs the GST invoice links sent on WhatsApp. Set once and never change
+      # it, or invoice links already sent stop opening.
+      - key: INVOICE_LINK_SECRET
+        sync: false
+      # Websites allowed to call the server from a browser, comma-separated,
+      # e.g. the admin site on Vercel. Unset: every site (not safe for launch).
+      - key: CORS_ORIGINS
+        sync: false
+      # Browser notifications (admin alerts, worker jobs). Make a pair with
+      # `npx web-push generate-vapid-keys`. Changing it asks everyone to allow
+      # notifications again on their next visit. Unset: notifications are off.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false

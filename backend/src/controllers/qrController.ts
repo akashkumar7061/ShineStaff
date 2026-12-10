@@ -8,12 +8,17 @@ import { logAudit } from '../utils/auditLog';
 export const verifySecurityPassword = async (req: AuthRequest, res: Response) => {
   const { password } = req.body;
   try {
-    let settings = await Settings.findOne({ settingsId: 'global' });
-    if (!settings) {
-      settings = await Settings.create({ settingsId: 'global', qrSecurityPassword: 'admin123' });
+    const settings = await Settings.findOne({ settingsId: 'global' });
+    const currentPass = settings?.qrSecurityPassword || '';
+    // No password yet, or still the old shipped default: let the (already
+    // logged-in) admin in, and tell the screen to ask for a new one now.
+    if (!currentPass || currentPass === 'admin123') {
+      return res.json({
+        verified: true,
+        needsSetup: true,
+        message: 'Please set your own security password now (Change security password).',
+      });
     }
-
-    const currentPass = settings.qrSecurityPassword || 'admin123';
     if (password === currentPass) {
       return res.json({ verified: true, message: 'Security password verified successfully.' });
     } else {
@@ -34,11 +39,18 @@ export const updateSecurityPassword = async (req: AuthRequest, res: Response) =>
 
     let settings = await Settings.findOne({ settingsId: 'global' });
     if (!settings) {
-      settings = await Settings.create({ settingsId: 'global', qrSecurityPassword: 'admin123' });
+      settings = await Settings.create({ settingsId: 'global' });
     }
 
-    const currentPass = settings.qrSecurityPassword || 'admin123';
-    if (currentPassword !== currentPass) {
+    // The first password can be set without a current one; after that the
+    // current one is required. 'admin123' is never accepted as a new one.
+    const stored = settings.qrSecurityPassword || '';
+    // The old shipped default counts as "not set".
+    const currentPass = stored === 'admin123' ? '' : stored;
+    if (newPassword.trim().toLowerCase() === 'admin123') {
+      return res.status(400).json({ message: 'Choose a password other than admin123.' });
+    }
+    if (currentPass && currentPassword !== currentPass) {
       return res.status(401).json({ message: 'Incorrect current security password.' });
     }
 

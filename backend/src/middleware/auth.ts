@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import User from '../models/User';
+import { jwtSecret } from '../config/secrets';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -22,7 +23,7 @@ export const authenticateJWT = async (req: AuthRequest, res: Response, next: Nex
     return res.status(401).json({ message: 'Access Denied: No Token Provided' });
   }
   try {
-    const secret = process.env.JWT_SECRET || 'supersecretshinestaffkey12345!';
+    const secret = jwtSecret();
     const decoded = jwt.verify(token, secret) as { id: string };
 
     const user = await User.findById(decoded.id);

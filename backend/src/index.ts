@@ -9,6 +9,19 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { checkSecrets } from './config/secrets';
+import { checkCors, corsOrigin } from './config/cors';
+import { seedAppData } from './app/seed/seedAppData';
+import { appRouter } from './app/routes';
+import { appAdminRouter } from './app/adminRoutes';
+import { appWorkerRouter } from './app/workerRoutes';
+import { checkAppAuth } from './app/auth';
+import { setAdminAlertSender, setWorkerAlertSender } from './app/notify';
+import { processMessageQueue } from './app/whatsapp/sender';
+import { queueAdminWhatsApp, queuePlanEndingReminders } from './app/whatsapp/reminders';
+import { remindWaitingItems } from './app/inboxReminders';
+import { sendPushToAdmins, sendPushNotification } from './utils/push';
 
 // Configurations
 import { connectDB } from './config/db';
@@ -50,12 +63,24 @@ let io: SocketIOServer | null = null;
 // Initialize Socket.io
 io = new SocketIOServer(server, {
   cors: {
-    origin: '*',
+    origin: corsOrigin,
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
 
 export const getIO = () => io;
+
+// Customer-app alerts go to admins only (their socket rooms) and to their browser push.
+setAdminAlertSender(async (a) => {
+  const admins = await User.find({ role: 'admin' }).select('_id').lean();
+  for (const ad of admins) io.to(String(ad._id)).emit('adminNotification', { type: a.type, message: a.message, ref: a.ref });
+  await sendPushToAdmins('CleanCruisers app', a.message, '/admin/app-inbox');
+  await queueAdminWhatsApp(a);
+});
+setWorkerAlertSender(async (workerId, message, jobId) => {
+  io.to(workerId).emit('notification', { type: 'APP_JOB_UPDATE', message, jobId });
+  await sendPushNotification(workerId, 'CleanCruisers job update', message, `/worker/jobs?startJobId=${jobId}`);
+});
 
 // Socket connection logic
 io.on('connection', (socket) => {
@@ -87,11 +112,9 @@ app.use(compression());
 app.use(helmet({
   crossOriginResourcePolicy: false // Allows loading local mock static images
 }));
+// Only the sites in CORS_ORIGINS (see config/cors.ts); every site while it is unset.
 app.use(cors({
-  origin: (origin, callback) => {
-    // Dynamically echo the origin to support credentials for all clean sources
-    callback(null, true);
-  },
+  origin: corsOrigin,
   credentials: true
 }));
 // Set high size limits since pictures are sent as base64 strings
@@ -133,6 +156,12 @@ app.use('/api/qr', qrRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/material-requests', materialRoutes);
+// Customer app API (CleanCruisers app), contract v1.
+app.use('/api/app/v1', appRouter());
+// Admin side of the customer app: Inbox, Confirm, catalog, coupons, app settings.
+app.use('/api/app-admin', appAdminRouter());
+// Worker actions on customer-app jobs: on the way, customer not available, car size.
+app.use('/api/app-worker', appWorkerRouter());
 
 // Base route
 app.get('/', (req, res) => {
@@ -199,8 +228,11 @@ const seedAdmin = async () => {
     const adminCount = await User.countDocuments({ role: 'admin' });
     if (adminCount === 0) {
       console.log('No administrator found. Seeding default admin account...');
+      // Never a fixed password: SEED_ADMIN_PASSWORD if given, else a random
+      // one printed once in the server log. Change it after the first login.
+      const password = process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
       const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash('admin123', salt);
+      const hashedPassword = await bcrypt.hash(password, salt);
 
       const defaultAdmin = new User({
         name: 'System Administrator',
@@ -214,7 +246,9 @@ const seedAdmin = async () => {
       });
 
       await defaultAdmin.save();
-      console.log('Default Admin seeded: admin@shinestaff.com / admin123');
+      console.log(process.env.SEED_ADMIN_PASSWORD
+        ? 'Default admin seeded: log in with mobile 9876543210 (password from SEED_ADMIN_PASSWORD).'
+        : `Default admin seeded: log in with mobile 9876543210 / ${password}  (shown once: change it after logging in)`);
     }
   } catch (error) {
     console.error('Failed to seed default admin:', error);
@@ -272,8 +306,15 @@ const clearAllDistancesAndLogsEver = async () => {
 };
 
 const startServer = async () => {
+  checkSecrets();
+  checkAppAuth();
+  checkCors();
   await connectDB();
   await seedAdmin();
+  const appSeed = await seedAppData();
+  if (appSeed.services || appSeed.plans || appSeed.coupons || appSeed.settings) {
+    console.log('[app] Seeded customer-app data:', appSeed);
+  }
   // await seedDefaultQRCodes();
   await backfillTravelLogs();
   await backfillCustomerContacts();
@@ -288,6 +329,18 @@ const startServer = async () => {
       console.error('Error in WhatsApp scheduler interval:', err);
     }
   }, 30 * 1000);
+
+  // Customer-app WhatsApp messages (CleanCruisers number) and plan reminders.
+  setInterval(() => {
+    processMessageQueue().catch((err) => console.error('Error sending app WhatsApp messages:', err));
+  }, 30 * 1000);
+  setInterval(() => {
+    queuePlanEndingReminders().catch((err) => console.error('Error queueing plan reminders:', err));
+  }, 30 * 60 * 1000);
+  // App Inbox items waiting 15 min: alert the admins again (working hours only).
+  setInterval(() => {
+    remindWaitingItems().catch((err) => console.error('Error sending Inbox reminders:', err));
+  }, 60 * 1000);
 
   // Start delayed job notification scheduler
   setInterval(async () => {

@@ -40,6 +40,10 @@ const AdminOvertime = lazy(() => import('./pages/AdminOvertime'));
 const AdminOperationsHUD = lazy(() => import('./pages/AdminOperationsHUD'));
 const AdminTravelExpenses = lazy(() => import('./pages/AdminTravelExpenses'));
 const AdminPaymentCollection = lazy(() => import('./pages/AdminPaymentCollection'));
+const AdminAppInbox = lazy(() => import('./pages/AdminAppInbox'));
+const AdminAppCatalog = lazy(() => import('./pages/AdminAppCatalog'));
+const AdminAppCustomers = lazy(() => import('./pages/AdminAppCustomers'));
+const AdminAppDay = lazy(() => import('./pages/AdminAppDay'));
 
 const PageLoader = () => (
   <div className="flex h-screen w-full items-center justify-center bg-slate-50 dark:bg-slate-950">
@@ -329,7 +333,9 @@ const SocketListener: React.FC<{ children: React.ReactNode }> = ({ children }) =
     // Register Web Push Service Worker and subscribe
     const subscribeUserToPush = async (registration: ServiceWorkerRegistration) => {
       try {
-        const publicVapidKey = 'BLL0kEmxeZDDOkzWOtmNCSsZR1eW-CTSue6BcqWgNTrhkeOsOinhAVyDbBfdw3ff9cLoD5rUGlZ-Qx_7CPQOBaI';
+        // The server's public push key (it lives in the server settings, not here).
+        const publicVapidKey: string | null = (await api.get('/auth/push-key')).data?.key ?? null;
+        if (!publicVapidKey) return; // push is off on this server
         
         const urlBase64ToUint8Array = (base64String: string) => {
           const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -348,6 +354,17 @@ const SocketListener: React.FC<{ children: React.ReactNode }> = ({ children }) =
         };
 
         let subscription = await registration.pushManager.getSubscription();
+        // Made with an older key (the key was changed): the server can't reach it any more.
+        if (subscription) {
+          const had = subscription.options.applicationServerKey;
+          const want = subscribeOptions.applicationServerKey;
+          const same = had !== null && had.byteLength === want.byteLength &&
+            new Uint8Array(had).every((v, i) => v === want[i]);
+          if (!same) {
+            await subscription.unsubscribe();
+            subscription = null;
+          }
+        }
         if (!subscription) {
           subscription = await registration.pushManager.subscribe(subscribeOptions);
         }
@@ -704,6 +721,46 @@ const App: React.FC = () => {
                   <ProtectedRoute allowedRole="admin">
                     <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
                       <AdminLogDailyJobs />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/app-inbox"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
+                      <AdminAppInbox />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/app-day"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
+                      <AdminAppDay />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/app-customers"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
+                      <AdminAppCustomers />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/app-catalog"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <AdminLayout selectedCompany="All" setSelectedCompany={() => {}}>
+                      <AdminAppCatalog />
                     </AdminLayout>
                   </ProtectedRoute>
                 }

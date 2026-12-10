@@ -13,7 +13,14 @@ import { AuthRequest } from '../middleware/auth';
 import { getIO } from '../index';
 import { sendPushNotification, sendPushToAdmins } from '../utils/push';
 import { logAudit } from '../utils/auditLog';
+import { appState, logNote } from '../app/services/common';
+import { completionEffects, teamCancel } from '../app/services/admin';
+import { AdminError } from '../app/errors';
 import { resolveLocationInput, isValidIndiaCoord } from '../services/googleMapsService';
+
+/** Payment method of a completed app job, from ShineStaff's payment mode. */
+const appPaymentMethod = (mode?: string): 'cash' | 'upi' | null =>
+  mode === 'cash' ? 'cash' : mode === 'upi_online' ? 'upi' : null;
 
 const parseTimeToMinutes = (timeStr: string): number => {
   const cleanStr = timeStr.trim().toUpperCase();
@@ -529,6 +536,17 @@ export const startJob = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ message: 'Live Before Photo is mandatory to start a job' });
     }
 
+    // Customer-app bookings: only a confirmed booking starts, and never while
+    // the customer still has to accept a new car size (H11).
+    if (job.source === 'app' && job.app) {
+      if (!['confirmed', 'onTheWay', 'inService'].includes(appState(job))) {
+        return res.status(409).json({ message: 'This booking is not ready to start. Please call the office.' });
+      }
+      if (job.app.pendingChange) {
+        return res.status(409).json({ message: 'Waiting for the customer to accept the new car size in the app. Start after they accept.' });
+      }
+    }
+
     // Auto-accept if was pending
     if (job.status === 'pending') {
       job.acceptedAt = new Date();
@@ -555,6 +573,7 @@ export const startJob = async (req: AuthRequest, res: Response) => {
     }
     if (!isAlreadyStarted) {
       job.startedAt = new Date();
+      if (job.source === 'app' && job.app) logNote(job as any, 'Work started', `Worker (${workerName})`, 'inService');
     }
 
     if (!job.timeline) job.timeline = [];
@@ -635,6 +654,12 @@ export const completeJob = async (req: AuthRequest, res: Response) => {
       }
       return res.status(400).json({ message: 'This job has already been completed.' });
     }
+    if (job.source === 'app' && job.app && !['confirmed', 'onTheWay', 'inService'].includes(appState(job))) {
+      return res.status(409).json({ message: "This booking can't be completed now. Please call the office." });
+    }
+    if (job.source === 'app' && job.app?.pendingChange) {
+      return res.status(409).json({ message: 'Waiting for the customer to accept the new car size in the app.' });
+    }
 
     if (job.status !== 'started') {
       // Auto-transition to started so completion succeeds
@@ -714,6 +739,11 @@ export const completeJob = async (req: AuthRequest, res: Response) => {
     });
 
     await job.save();
+
+    // Customer-app bookings: invoice, cashback, referral, plan, customer history.
+    if (job.source === 'app' && job.app) {
+      await completionEffects(job as any, appPaymentMethod(job.paymentMode), `Worker (${workerName || 'Worker'})`);
+    }
 
     // Perform side effects in background asynchronously so worker gets an immediate response
     // 1. Sync customer and schedule service reminder (async)
@@ -814,16 +844,30 @@ export const cancelJob = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'This job is not assigned to you' });
     }
 
-    job.status = 'cancelled';
-    job.cancelReason = reason.trim();
-    if (!job.timeline) job.timeline = [];
-    job.timeline.push({
-      status: 'cancelled',
-      timestamp: new Date(),
-      remarks: `Job cancelled. Reason: ${reason.trim()}`,
-      updatedBy: req.user ? (req.user.role === 'admin' ? 'Admin' : 'Worker') : 'System'
-    });
-    await job.save();
+    if (job.source === 'app' && job.app) {
+      // Customer-app bookings: workers can't cancel (H8); the team's cancel
+      // returns credit and coupon and tells the customer.
+      if (req.user?.role !== 'admin') {
+        return res.status(403).json({ message: "App bookings can't be cancelled by the worker. Use 'Customer not available' or call the office." });
+      }
+      try {
+        await teamCancel(job as any, reason.trim(), 'Admin');
+      } catch (e) {
+        if (e instanceof AdminError) return res.status(409).json({ message: e.message });
+        throw e;
+      }
+    } else {
+      job.status = 'cancelled';
+      job.cancelReason = reason.trim();
+      if (!job.timeline) job.timeline = [];
+      job.timeline.push({
+        status: 'cancelled',
+        timestamp: new Date(),
+        remarks: `Job cancelled. Reason: ${reason.trim()}`,
+        updatedBy: req.user ? (req.user.role === 'admin' ? 'Admin' : 'Worker') : 'System'
+      });
+      await job.save();
+    }
 
     // Delete any associated TravelLog or Commission records since the job is now cancelled
     await TravelLog.deleteMany({ jobId: job._id });
@@ -1272,7 +1316,14 @@ export const acceptJob = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export const rejectJob = async (req: AuthRequest, res: Response) => {
+export const rejectJob = async (_req: AuthRequest, res: Response) => {
+  // Owner decision (H8): workers can't reject jobs. If a worker can't do a
+  // job, the office reassigns it.
+  return res.status(403).json({ message: "Workers can't reject jobs. Please call the office if you can't do this one." });
+};
+
+/** The old worker reject flow, kept for reference; no longer routed. */
+export const rejectJobDisabled = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   const { reason } = req.body;
   if (!req.user) {
@@ -1449,6 +1500,14 @@ export const adminCompleteJob = async (req: AuthRequest, res: Response) => {
     });
 
     await job.save();
+
+    if (job.source === 'app' && job.app) {
+      await completionEffects(
+        job as any,
+        job.paymentStatus === 'received' ? appPaymentMethod(job.paymentMode) : null,
+        `Admin (${adminName})`
+      );
+    }
 
     // Sync customer and schedule service reminder
     await syncCustomerAndScheduleReminder(job);
