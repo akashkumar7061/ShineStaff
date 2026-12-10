@@ -21,7 +21,7 @@ import Job from '../models/Job';
 import WhatsAppSetting from '../models/WhatsAppSetting';
 import { AppMessage } from './models/customer';
 import { retryMessage } from './whatsapp/sender';
-import { manualWhatsApp } from './whatsapp/manual';
+import { handSentText, manualWhatsApp } from './whatsapp/manual';
 import { TEMPLATES, TemplateKey } from './whatsapp/templates';
 
 type Handler = (req: AuthRequest) => Promise<unknown>;
@@ -289,6 +289,8 @@ export const appAdminRouter = (): Router => {
           template: m.template,
           about: TEMPLATES[m.template as TemplateKey]?.about ?? m.template,
           text: m.text,
+          // In test mode the team sends it by hand from WhatsApp (wa.me).
+          handText: (s?.useMockApi ?? true) ? handSentText(m, m.jobId ? refOf.get(String(m.jobId)) : null) : null,
           ref: m.jobId ? refOf.get(String(m.jobId)) ?? null : null,
           status: m.status,
           mock: m.mock,

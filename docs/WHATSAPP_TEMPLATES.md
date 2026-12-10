@@ -14,16 +14,114 @@ For every template:
 - **Name:** as below (lower case with underscores)
 - **Variables:** `{{1}}`, `{{2}}`… Meta asks for a sample value for each; samples are given below.
 
-| Name | Header | Body | Sample values |
-|---|---|---|---|
-| `cc_booking_confirmed` | none | Your CleanCruisers booking {{1}} is confirmed for {{2}}. Our expert arrives at {{3}}. Estimated bill ₹{{4}}, to pay after the service (cash or UPI). | CC-7K4Q2X9M · Tue, 24 Nov · 9:00 AM · 449 |
-| `cc_time_offered` | none | About your CleanCruisers booking {{1}}: our team has offered a new time, {{2}} at {{3}}. Please open the CleanCruisers app to accept it or pick another time. | CC-7K4Q2X9M · Wed, 25 Nov · 11:00 AM |
-| `cc_customer_not_available` | none | Our expert could not reach you or the car for your CleanCruisers booking {{1}}. {{2}} | CC-7K4Q2X9M · There is no fee this time. |
-| `cc_booking_cancelled` | none | Your CleanCruisers booking {{1}} was cancelled by our team: {{2}}. Any CleanCredit used has been returned. | CC-7K4Q2X9M · Water supply problem in the area |
-| `cc_invoice` | **Document** (PDF) | Thank you for choosing CleanCruisers! Your GST invoice {{1}} for booking {{2}} is attached. Amount ₹{{3}}. You earned ₹{{4}} CleanCredit for your next wash. | CC/26-27/000001 · CC-7K4Q2X9M · 449 · 22 |
-| `cc_plan_ending` | none | Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left. Renew in the CleanCruisers app to keep your price. | Complete Care · Wed, 23 Dec · 1 |
-| `cc_team_update` | none | Update on your CleanCruisers booking {{1}}: {{2}} | CC-7K4Q2X9M · Our expert is running about 20 minutes late for your 9:00 AM wash. Sorry for the wait. |
-| `cc_admin_alert` | none | CleanCruisers app: {{1}}. Open the App Inbox in ShineStaff. | New app booking CC-7K4Q2X9M: 2026-11-24 9:00 AM |
+Paste each body exactly as shown, with its line breaks. `*text*` is bold in WhatsApp. Meta does not allow a body that starts or ends with a variable; `backend/test/app/whatsapp.test.ts` checks that.
+
+### `cc_booking_confirmed`: Booking confirmed
+
+- **Header:** none
+- **Sample values:** Exterior + Interior Wash · Hatchback Swift · Fri, 11 Dec · 8:30 AM · B-12, Pocket C, Janakpuri · 449 · CC-7K4Q2X9M
+
+```
+✅ *Booking confirmed*
+
+🚗 {{1}} · {{2}}
+📅 {{3}} · expert arrives at {{4}}
+📍 {{5}}
+
+💰 Estimated bill: *₹{{6}}*
+Pay after the service, by cash or UPI.
+
+Booking ID: {{7}}
+Need to change something? Open the CleanCruisers app.
+```
+
+### `cc_time_offered`: New time offered
+
+- **Header:** none
+- **Sample values:** CC-7K4Q2X9M · Wed, 25 Nov · 11:00 AM
+
+```
+🕒 *New time offered*
+
+For your CleanCruisers booking {{1}}, our team can come on {{2}} at {{3}}.
+
+Please open the CleanCruisers app to accept it or pick another time.
+```
+
+### `cc_customer_not_available`: Customer not available
+
+- **Header:** none
+- **Sample values:** CC-7K4Q2X9M · There is no fee this time.
+
+```
+⚠️ *We could not reach you*
+
+Our expert could not reach you or the car for your CleanCruisers booking {{1}}.
+{{2}}
+
+You can book a new time in the CleanCruisers app.
+```
+
+### `cc_booking_cancelled`: Cancelled by the team
+
+- **Header:** none
+- **Sample values:** CC-7K4Q2X9M · Water supply problem in the area
+
+```
+❌ *Booking cancelled*
+
+Your CleanCruisers booking {{1}} was cancelled by our team: {{2}}.
+Any CleanCredit used has been returned. Sorry for the trouble.
+```
+
+### `cc_invoice`: GST invoice after the service
+
+- **Header:** **Document** (PDF)
+- **Sample values:** CC/26-27/000001 · CC-7K4Q2X9M · 449 · 22
+
+```
+🎉 *Your car is ready!*
+Thank you for choosing CleanCruisers.
+
+🧾 GST invoice {{1}} · booking {{2}}
+Amount: *₹{{3}}*
+
+🎁 You earned *₹{{4}} CleanCredit* for your next wash.
+```
+
+### `cc_plan_ending`: Monthly plan ends in 3 days
+
+- **Header:** none
+- **Sample values:** Complete Care · Wed, 23 Dec · 1
+
+```
+📆 *Your plan ends soon*
+
+Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left.
+Renew in the CleanCruisers app to keep your price.
+```
+
+### `cc_team_update`: Message from the team
+
+- **Header:** none
+- **Sample values:** CC-7K4Q2X9M · Our expert is running about 20 minutes late for your 9:00 AM wash. Sorry for the wait.
+
+```
+💬 *Update on your booking {{1}}*
+
+{{2}}
+
+– Team CleanCruisers
+```
+
+### `cc_admin_alert`: Alert to the admin phone
+
+- **Header:** none
+- **Sample values:** New app booking CC-7K4Q2X9M: 2026-11-24 9:00 AM
+
+```
+CleanCruisers app: {{1}}. Open the App Inbox in ShineStaff.
+```
 
 `cc_admin_alert` goes only to the admin alert phone set in ShineStaff → Company Settings.
 
@@ -34,5 +132,7 @@ For every template:
    and show as "Test mode" in App Catalog & Rules → WhatsApp messages.
 2. On the server, set `PUBLIC_BASE_URL` (for example `https://shinestaff-backend.onrender.com`). The invoice
    message attaches the PDF by link, and WhatsApp must be able to open that link.
+   Until then (test mode), App Catalog & Rules → WhatsApp messages has a **Send on WhatsApp** button for
+   each message: it opens WhatsApp with the text ready, and the invoice goes as a PDF link.
 3. Watch App Catalog & Rules → WhatsApp messages. A message that fails (for example "template not
    approved") retries up to 3 times and can be sent again from there.

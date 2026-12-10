@@ -206,18 +206,22 @@ describe('WhatsApp by hand while sending is in test mode', () => {
     const c = await adm('post', `/bookings/${b.ref}/confirm`);
     expect(c.body.whatsapp).toEqual({
       phone: '919876543210',
-      text: expect.stringContaining(`Your CleanCruisers booking ${b.ref} is confirmed for`),
+      text: expect.stringContaining(`✅ *Booking confirmed*`),
     });
 
     const b2 = await book(await customer('9876500001'), '11:00');
     const slots = (await adm('get', `/bookings/${b2.ref}/free-slots`)).body.slots;
     const o = await adm('post', `/bookings/${b2.ref}/offer-time`, { slot: slots[0], reason: 'noWorker' });
     expect(o.body.whatsapp.phone).toBe('919876500001');
-    expect(o.body.whatsapp.text).toContain('our team has offered a new time');
+    expect(c.body.whatsapp.text).toContain(`Booking ID: ${b.ref}`);
+    expect(o.body.whatsapp.text).toContain('our team can come on');
 
     const b3 = await book(await customer('9876500002'), '13:00');
     const r = await adm('post', `/bookings/${b3.ref}/reject`, { reason: 'Fully booked that day' });
-    expect(r.body.whatsapp).toEqual({ phone: '919876500002', text: `Update on your CleanCruisers booking ${b3.ref}: Fully booked that day` });
+    expect(r.body.whatsapp).toEqual({
+      phone: '919876500002',
+      text: `💬 *Update on your booking ${b3.ref}*\n\nFully booked that day\n\n– Team CleanCruisers`,
+    });
   });
 
   it('nothing to send by hand once the server sends WhatsApp itself', async () => {

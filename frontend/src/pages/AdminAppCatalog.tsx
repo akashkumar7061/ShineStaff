@@ -636,7 +636,7 @@ const Messages: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
     <div className="space-y-4">
       {data.testMode && (
         <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-700 dark:text-amber-300">
-          WhatsApp is in test mode: messages are logged here but not delivered. To send them for real, add the CleanCruisers
+          WhatsApp is in test mode: messages are logged here but not delivered. Use "Send on WhatsApp" to send one from your own WhatsApp (the invoice goes as a link). To send them for real, add the CleanCruisers
           number and token in WhatsApp & Engagement settings, turn test mode off, and get the templates approved by Meta
           (docs/WHATSAPP_TEMPLATES.md).
         </div>
@@ -687,7 +687,7 @@ const Messages: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
                 </td>
                 <td className="pr-3 py-2.5 max-w-md">
                   <div className="font-semibold text-slate-700 dark:text-slate-200">{m.about}</div>
-                  <div className="text-slate-500">{m.text}</div>
+                  <div className="text-slate-500 whitespace-pre-line">{m.text}</div>
                   {m.error && <div className="mt-1 text-rose-600">{m.error}</div>}
                 </td>
                 <td className="whitespace-nowrap pr-3">
@@ -697,6 +697,16 @@ const Messages: React.FC<{ n: ReturnType<typeof useNotice> }> = ({ n }) => {
                   {m.attempts > 1 && <div className="text-[10px] text-slate-400 mt-1">{m.attempts} tries</div>}
                 </td>
                 <td className="pr-4 text-right">
+                  {m.handText && m.template !== 'admin_alert' && (
+                    <a
+                      href={`https://wa.me/91${m.phone}?text=${encodeURIComponent(m.handText)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block whitespace-nowrap font-bold text-emerald-600"
+                    >
+                      Send on WhatsApp
+                    </a>
+                  )}
                   {m.status === 'failed' && (
                     <button onClick={() => retry(m.id)} className="font-bold text-secondary">
                       Send again

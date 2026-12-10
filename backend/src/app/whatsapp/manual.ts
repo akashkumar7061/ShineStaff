@@ -7,6 +7,7 @@
 import Job from '../../models/Job';
 import WhatsAppSetting from '../../models/WhatsAppSetting';
 import { AppMessage } from '../models/customer';
+import { invoiceUrl } from '../invoice/invoice';
 
 export interface ManualWhatsApp {
   /** With the country code, as wa.me wants it: 91XXXXXXXXXX. */
@@ -22,12 +23,22 @@ export interface ManualWhatsApp {
 export const manualWhatsApp = async (ref: string, since: Date): Promise<ManualWhatsApp | null> => {
   const s = await WhatsAppSetting.findOne({ settingId: 'global' }).select('useMockApi').lean();
   if (!(s?.useMockApi ?? true)) return null;
-  const job = await Job.findOne({ source: 'app', 'app.ref': ref }).select('_id app.phone').lean();
+  const job = await Job.findOne({ source: 'app', 'app.ref': ref }).select('_id app.phone app.ref').lean();
   const phone = job?.app?.phone;
   if (!job || !phone) return null;
   const m = await AppMessage.findOne({ jobId: job._id, phone, createdAt: { $gte: since } })
     .sort({ _id: -1 })
-    .select('phone text')
+    .select('phone text template')
     .lean();
-  return m ? { phone: `91${m.phone}`, text: m.text } : null;
+  if (!m) return null;
+  return { phone: `91${m.phone}`, text: handSentText(m, job.app?.ref) };
+};
+
+/**
+ * The text to send by hand for a queued message. A hand-sent message can't
+ * carry the invoice PDF, so the invoice goes as a link.
+ */
+export const handSentText = (m: { template: string; text: string }, ref: string | null | undefined): string => {
+  const base = (process.env.PUBLIC_BASE_URL ?? '').trim();
+  return m.template === 'invoice' && base && ref ? `${m.text}\n\n📄 Invoice (PDF): ${invoiceUrl(ref)}` : m.text;
 };

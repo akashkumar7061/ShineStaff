@@ -22,6 +22,7 @@ import { AppSettings } from '../../src/app/models/AppSettings';
 import * as admin from '../../src/app/services/admin';
 import { processMessageQueue, setFetchForTests } from '../../src/app/whatsapp/sender';
 import { renderTemplate, TEMPLATES, paramCount, TemplateKey } from '../../src/app/whatsapp/templates';
+import { handSentText } from '../../src/app/whatsapp/manual';
 import { queueAdminWhatsApp, queuePlanEndingReminders } from '../../src/app/whatsapp/reminders';
 import { invoiceData, invoiceSig, rupeesInWords, stateOfPincode, taxSplit } from '../../src/app/invoice/invoice';
 
@@ -92,8 +93,24 @@ describe('templates', () => {
       expect(paramCount(k)).toBeGreaterThan(0);
     }
     expect(renderTemplate('missed', ['CC-1', 'There is no fee this time.'])).toBe(
-      'Our expert could not reach you or the car for your CleanCruisers booking CC-1. There is no fee this time.'
+      '⚠️ *We could not reach you*\n\n' +
+        'Our expert could not reach you or the car for your CleanCruisers booking CC-1.\n' +
+        'There is no fee this time.\n\n' +
+        'You can book a new time in the CleanCruisers app.'
     );
+  });
+
+  it("follow Meta's template rules", () => {
+    for (const k of Object.keys(TEMPLATES) as TemplateKey[]) {
+      const body = TEMPLATES[k].body;
+      // A body can't start or end with a variable, and is at most 1024 characters.
+      expect(body).not.toMatch(/^\{\{\d+\}\}/);
+      expect(body).not.toMatch(/\{\{\d+\}\}$/);
+      expect(body.length).toBeLessThanOrEqual(1024);
+      // Variables are numbered 1, 2, 3… without gaps.
+      const nums = [...new Set((body.match(/\{\{(\d+)\}\}/g) ?? []).map((x) => Number(x.slice(2, -2))))].sort((a, b) => a - b);
+      expect(nums).toEqual(nums.map((_, i) => i + 1));
+    }
   });
 });
 
@@ -102,8 +119,17 @@ describe('sending', () => {
     const ref = await book();
     await admin.confirm(ref);
     const m = (await AppMessage.findOne({ template: 'booking_confirmed' }).lean())!;
-    expect(m.params).toEqual([ref, 'Tue, 24 Nov', '9:00 AM', '449']);
-    expect(m.text).toContain(`booking ${ref} is confirmed for Tue, 24 Nov. Our expert arrives at 9:00 AM`);
+    expect(m.params).toEqual(['Exterior + Interior Wash', 'Hatchback Swift', 'Tue, 24 Nov', '9:00 AM', 'B-12, Pocket C, Janakpuri', '449', ref]);
+    expect(m.text).toBe(
+      '✅ *Booking confirmed*\n\n' +
+        '🚗 Exterior + Interior Wash · Hatchback Swift\n' +
+        '📅 Tue, 24 Nov · expert arrives at 9:00 AM\n' +
+        '📍 B-12, Pocket C, Janakpuri\n\n' +
+        '💰 Estimated bill: *₹449*\n' +
+        'Pay after the service, by cash or UPI.\n\n' +
+        `Booking ID: ${ref}\n` +
+        'Need to change something? Open the CleanCruisers app.'
+    );
     expect(await processMessageQueue()).toBe(1);
     expect(await AppMessage.findById(m._id).lean()).toMatchObject({ status: 'sent', mock: true, attempts: 1 });
     expect(sent).toHaveLength(0);
@@ -121,7 +147,15 @@ describe('sending', () => {
       type: 'template',
       template: { name: 'cc_booking_confirmed', language: { code: 'en' } },
     });
-    expect(sent[0].body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual([ref, 'Tue, 24 Nov', '9:00 AM', '449']);
+    expect(sent[0].body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual([
+      'Exterior + Interior Wash',
+      'Hatchback Swift',
+      'Tue, 24 Nov',
+      '9:00 AM',
+      'B-12, Pocket C, Janakpuri',
+      '449',
+      ref,
+    ]);
     expect(await AppMessage.findOne({ template: 'booking_confirmed' }).lean()).toMatchObject({ status: 'sent', mock: false, providerId: 'wamid.1' });
   });
 
@@ -137,6 +171,19 @@ describe('sending', () => {
       `https://shinestaff.example.invalid/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`
     );
     expect(inv.body.template.components[1].parameters.map((p: { text: string }) => p.text)).toEqual(['CC/26-27/000001', ref, '449', '22']);
+  });
+
+  it('test mode: the invoice message to send by hand carries the PDF link', async () => {
+    const ref = await book();
+    await finish(ref);
+    const m = (await AppMessage.findOne({ template: 'invoice' }).lean())!;
+    expect(m.text).toContain('🧾 GST invoice CC/26-27/000001 · booking');
+    expect(m.text).not.toContain('Invoice (PDF)'); // the Meta template itself has the PDF as a header
+    expect(handSentText(m, ref)).toBe(
+      `${m.text}\n\n📄 Invoice (PDF): https://shinestaff.example.invalid/api/app/v1/invoices/${ref}.pdf?sig=${invoiceSig(ref)}`
+    );
+    const c = (await AppMessage.findOne({ template: 'booking_confirmed' }).lean())!;
+    expect(handSentText(c, ref)).toBe(c.text);
   });
 
   it('a failed send retries up to 3 times; the admin can send it again', async () => {

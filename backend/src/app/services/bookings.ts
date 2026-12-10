@@ -67,6 +67,7 @@ import {
   useCredit,
   addCredit,
   withDayLock,
+  confirmedParams,
 } from './common';
 import { loadDay, planSettings } from './day';
 import { alertAdmins, alertWorker } from '../notify';
@@ -877,7 +878,7 @@ export const acceptOffer = async (phone: string, ref: string) => {
     a.openRequest = null;
     setState(j, 'confirmed', 'New time accepted');
     await saveJob(j);
-    await queueMessage(phone, 'booking_confirmed', [a.ref, dayLabel(day), clockLabel(start), a.bill.total], j._id);
+    await queueMessage(phone, 'booking_confirmed', confirmedParams(j, day, start), j._id);
     alertAdmins({ type: 'APP_OFFER_ANSWER', ref: a.ref, message: `Customer took the offered time for ${a.ref}` });
     return bookingView(j, s);
   });

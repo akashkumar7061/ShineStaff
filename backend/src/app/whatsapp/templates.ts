@@ -19,43 +19,66 @@ export const TEMPLATES = {
     meta: 'cc_booking_confirmed',
     about: 'Booking confirmed',
     body:
-      'Your CleanCruisers booking {{1}} is confirmed for {{2}}. Our expert arrives at {{3}}. ' +
-      'Estimated bill ₹{{4}}, to pay after the service (cash or UPI).',
+      '✅ *Booking confirmed*\n\n' +
+      '🚗 {{1}} · {{2}}\n' +
+      '📅 {{3}} · expert arrives at {{4}}\n' +
+      '📍 {{5}}\n\n' +
+      '💰 Estimated bill: *₹{{6}}*\n' +
+      'Pay after the service, by cash or UPI.\n\n' +
+      'Booking ID: {{7}}\n' +
+      'Need to change something? Open the CleanCruisers app.',
   },
   time_offered: {
     meta: 'cc_time_offered',
     about: 'New time offered',
     body:
-      'About your CleanCruisers booking {{1}}: our team has offered a new time, {{2}} at {{3}}. ' +
+      '🕒 *New time offered*\n\n' +
+      'For your CleanCruisers booking {{1}}, our team can come on {{2}} at {{3}}.\n\n' +
       'Please open the CleanCruisers app to accept it or pick another time.',
   },
   missed: {
     meta: 'cc_customer_not_available',
     about: 'Customer not available',
-    body: 'Our expert could not reach you or the car for your CleanCruisers booking {{1}}. {{2}}',
+    body:
+      '⚠️ *We could not reach you*\n\n' +
+      'Our expert could not reach you or the car for your CleanCruisers booking {{1}}.\n' +
+      '{{2}}\n\n' +
+      'You can book a new time in the CleanCruisers app.',
   },
   booking_cancelled: {
     meta: 'cc_booking_cancelled',
     about: 'Cancelled by the team',
-    body: 'Your CleanCruisers booking {{1}} was cancelled by our team: {{2}}. Any CleanCredit used has been returned.',
+    body:
+      '❌ *Booking cancelled*\n\n' +
+      'Your CleanCruisers booking {{1}} was cancelled by our team: {{2}}.\n' +
+      'Any CleanCredit used has been returned. Sorry for the trouble.',
   },
   invoice: {
     meta: 'cc_invoice',
     about: 'GST invoice after the service',
     header: 'document',
     body:
-      'Thank you for choosing CleanCruisers! Your GST invoice {{1}} for booking {{2}} is attached. ' +
-      'Amount ₹{{3}}. You earned ₹{{4}} CleanCredit for your next wash.',
+      '🎉 *Your car is ready!*\n' +
+      'Thank you for choosing CleanCruisers.\n\n' +
+      '🧾 GST invoice {{1}} · booking {{2}}\n' +
+      'Amount: *₹{{3}}*\n\n' +
+      '🎁 You earned *₹{{4}} CleanCredit* for your next wash.',
   },
   plan_ending: {
     meta: 'cc_plan_ending',
     about: 'Monthly plan ends in 3 days',
-    body: 'Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left. Renew in the CleanCruisers app to keep your price.',
+    body:
+      '📆 *Your plan ends soon*\n\n' +
+      'Your CleanCruisers {{1}} ends on {{2}} with {{3}} visit(s) left.\n' +
+      'Renew in the CleanCruisers app to keep your price.',
   },
   team_message: {
     meta: 'cc_team_update',
     about: 'Message from the team',
-    body: 'Update on your CleanCruisers booking {{1}}: {{2}}',
+    body:
+      '💬 *Update on your booking {{1}}*\n\n' +
+      '{{2}}\n\n' +
+      '– Team CleanCruisers',
   },
   admin_alert: {
     meta: 'cc_admin_alert',

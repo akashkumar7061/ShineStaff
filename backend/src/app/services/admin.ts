@@ -34,6 +34,7 @@ import {
   saveJob,
   setState,
   withDayLock,
+  confirmedParams,
 } from './common';
 import { loadDay, planSettings } from './day';
 import {
@@ -191,7 +192,7 @@ export const confirm = async (ref: string, by = 'admin', workerId?: string) => {
     }
     await saveJob(j);
     if (!reassign) {
-      const params = [a.ref, dayLabel(j.date!), clockLabel(a.startMinute), a.bill.total];
+      const params = confirmedParams(j, j.date!, a.startMinute);
       await queueMessage(a.phone, 'booking_confirmed', params, j._id);
       // The person at the car, when the booker asked us to tell them (A8).
       if (a.recipient?.notify && a.recipient?.consentAt && a.recipient.phone !== a.phone) {

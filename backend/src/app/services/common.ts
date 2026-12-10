@@ -17,7 +17,8 @@ import {
   ICreditEntry,
 } from '../models/customer';
 import { ApiCode, ApiError } from '../errors';
-import { addDays, ist, isoIst, now, todayKey } from '../time';
+import { addDays, clockLabel, dayLabel, ist, isoIst, now, todayKey } from '../time';
+import { CAR_NAMES } from '../rules/pricing';
 import { renderTemplate, TemplateKey } from '../whatsapp/templates';
 
 export type JobDoc = HydratedDocument<IJob>;
@@ -324,6 +325,20 @@ export const walletEntryView = (e: HydratedDocument<ICreditEntry>) => ({
 // ── WhatsApp queue ────────────────────────────────────────────────────────────
 
 /** Queues a WhatsApp template message; the sender (../whatsapp/sender.ts) delivers it. */
+/**
+ * The booking_confirmed message's values: service, car, day, start time,
+ * short address, estimated bill, booking ID.
+ */
+export const confirmedParams = (j: IJob, day: string, start: number): Array<string | number> => {
+  const a = j.app!;
+  const car = [CAR_NAMES[a.carType] ?? a.carType, a.carModel].filter(Boolean).join(' ');
+  const ad = (a.address ?? {}) as { flat?: string; building?: string; area?: string; line?: string };
+  const place = [ad.flat, ad.building, ad.area].map((x) => (x ?? '').trim()).filter(Boolean).join(', ') || ad.line || '';
+  // WhatsApp template values can't hold line breaks or long runs of spaces.
+  const one = (x: string) => x.replace(/\s+/g, ' ').trim();
+  return [one(j.title || a.serviceId), one(car), dayLabel(day), clockLabel(start), one(place), a.bill.total, a.ref];
+};
+
 export const queueMessage = async (
   phone: string,
   template: TemplateKey,
