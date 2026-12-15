@@ -12,6 +12,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import PDFDocument from 'pdfkit';
+import QRCode from 'qrcode';
 import { jwtSecret } from '../../config/secrets';
 import { IJob } from '../../models/Job';
 import { IAppSettings } from '../models/AppSettings';
@@ -160,7 +161,84 @@ export const taxSplit = (
   return { taxable: paise(total - igst), tax: [{ name: 'IGST', rate, amount: igst }] };
 };
 
+// ── Rows of the item table ────────────────────────────────────────────────────
+
+export interface InvoiceRow {
+  text: string;
+  qty: number;
+  rate: number; // per unit, GST-inclusive
+  gross: number; // qty × rate
+  discount: number; // this row's share of the bill's discounts
+  taxable: number;
+  tax: number[]; // in the order of InvoiceData.tax (CGST, SGST or IGST)
+  total: number; // gross − discount
+}
+
+/**
+ * The item table: each billed line with its share of the discounts and of
+ * the tax. Discounts are shared in proportion to the amounts; the last row
+ * takes the rounding, so every column adds up to the bill's own totals
+ * (`total`, `taxable`, `tax`) to the paisa.
+ */
+export const invoiceRows = (
+  items: Array<{ text: string; qty: number; amount: number; noDiscount?: boolean }>,
+  discountTotal: number,
+  total: number,
+  taxable: number,
+  tax: Array<{ name: string; rate: number; amount: number }>,
+  rate: number
+): InvoiceRow[] => {
+  const p = (n: number) => Math.round(n * 100); // to paise
+  const lines = items.filter((i) => i.amount > 0);
+  if (!lines.length) return [];
+  const want = { total: p(total), taxable: p(taxable), tax: tax.map((t) => p(t.amount)) };
+  // Discounts go on the services only (not on a late cancellation fee).
+  const shared = lines.filter((i) => !i.noDiscount);
+  const sharedSum = shared.reduce((s, i) => s + p(i.amount), 0);
+  const discount = Math.min(p(discountTotal), sharedSum);
+  const lastShared = shared[shared.length - 1];
+  const rows: InvoiceRow[] = [];
+  let used = { discount: 0, total: 0, taxable: 0, tax: tax.map(() => 0) };
+  lines.forEach((i, k) => {
+    const last = k === lines.length - 1;
+    const gross = p(i.amount);
+    const disc = i.noDiscount
+      ? 0
+      : i === lastShared
+        ? discount - used.discount
+        : Math.round((discount * gross) / sharedSum);
+    const net = last ? want.total - used.total : gross - disc;
+    let taxes: number[];
+    if (last) taxes = want.tax.map((t, x) => t - used.tax[x]);
+    else {
+      const base = (net * 100) / (100 + rate);
+      taxes = tax.length === 2 ? [Math.round((base * rate) / 200), Math.round((base * rate) / 200)] : [Math.round((base * rate) / 100)];
+    }
+    const lineTaxable = last ? want.taxable - used.taxable : net - taxes.reduce((s, t) => s + t, 0);
+    used = {
+      discount: used.discount + disc,
+      total: used.total + net,
+      taxable: used.taxable + lineTaxable,
+      tax: used.tax.map((t, x) => t + taxes[x]),
+    };
+    const qty = Math.max(1, i.qty || 1);
+    rows.push({
+      text: i.text,
+      qty,
+      rate: paise(i.amount / qty),
+      gross: gross / 100,
+      discount: disc / 100,
+      taxable: lineTaxable / 100,
+      tax: taxes.map((t) => t / 100),
+      total: net / 100,
+    });
+  });
+  return rows;
+};
+
 // ── What the invoice says ─────────────────────────────────────────────────────
+
+export const SUPPORT_EMAIL = 'cleancruisers.in@gmail.com';
 
 export interface InvoiceData {
   number: string;
@@ -172,6 +250,11 @@ export interface InvoiceData {
   buyer: { name: string; phone: string; address: string; stateCode: string; stateName: string };
   placeOfSupply: string;
   sac: string;
+  rate: number; // GST %
+  rows: InvoiceRow[];
+  link: string; // the customer's link to this invoice (the QR code)
+  supportWhatsApp: string;
+  pincode: string;
   lines: Array<{ text: string; amount: number }>; // GST-inclusive, as billed
   discounts: Array<{ text: string; amount: number }>;
   lateFee: number;
@@ -198,7 +281,24 @@ export const invoiceData = (j: IJob, s: IAppSettings, buyerName: string): Invoic
   const tax = split.tax;
   const stateName = (c: string) => STATES[c] ?? `State ${c}`;
   const done = j.completedAt ? ist(new Date(j.completedAt)).key : j.date!;
+  const lateFee = bill.lateCancelFee ?? 0;
+  const rows = invoiceRows(
+    [
+      ...(bill.items ?? []).map((i) => ({ text: i.name, qty: i.qty, amount: i.amount })),
+      ...(lateFee > 0 ? [{ text: 'Late cancellation fee (earlier booking)', qty: 1, amount: lateFee, noDiscount: true }] : []),
+    ],
+    (bill.discounts ?? []).reduce((sum, d) => sum + d.amount, 0),
+    bill.total,
+    split.taxable,
+    tax,
+    s.gstRate
+  );
   return {
+    rate: s.gstRate,
+    rows,
+    link: invoiceUrl(a.ref),
+    supportWhatsApp: (s.supportWhatsApp ?? '').trim(),
+    pincode: a.address?.pincode ?? '',
     number: a.invoice?.number ?? '',
     date: done,
     bookingRef: a.ref,
@@ -252,10 +352,23 @@ const FONTS = {
 const hasFonts = (): boolean => fs.existsSync(FONTS.body) && fs.existsSync(FONTS.bold);
 
 
-/** The invoice as a PDF (A4), in Manrope with the ₹ sign (Helvetica and "Rs." if the font files are missing). */
-export const invoicePdf = (d: InvoiceData): Promise<Buffer> =>
-  new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 50, size: 'A4', info: { Title: `${d.title} ${d.number}` } });
+const LOGO = path.join(__dirname, '..', '..', '..', 'assets', 'logo.png');
+
+/** +91 98765 43210 from 919876543210. */
+const phoneText = (n: string): string => {
+  const d = n.replace(/\D/g, '');
+  return d.length === 12 && d.startsWith('91') ? `+91 ${d.slice(2, 7)} ${d.slice(7)}` : n;
+};
+
+/**
+ * The invoice as a PDF (A4): boxed tax-invoice layout with the logo, a QR
+ * code of the invoice link and a line-wise tax table. Manrope with the ₹
+ * sign (Helvetica and "Rs." if the font files are missing).
+ */
+export const invoicePdf = async (d: InvoiceData): Promise<Buffer> => {
+  const qr = d.link ? await QRCode.toBuffer(d.link, { margin: 0, width: 240, errorCorrectionLevel: 'M' }) : null;
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: 30, size: 'A4', info: { Title: `${d.gstReady ? 'Tax Invoice' : 'Receipt'} ${d.number}` } });
     const own = hasFonts();
     if (own) {
       doc.registerFont('Body', FONTS.body);
@@ -263,61 +376,268 @@ export const invoicePdf = (d: InvoiceData): Promise<Buffer> =>
     }
     const BODY = own ? 'Body' : 'Helvetica';
     const BOLD = own ? 'Bold' : 'Helvetica-Bold';
-    const ITALIC = own ? 'Body' : 'Helvetica-Oblique';
-    const money = (n: number) =>
-      `${own ? '₹' : 'Rs.'} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const CUR = own ? '₹' : 'Rs.';
+    const num = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const left = 50;
-    const right = 545;
-    const line = () => {
-      doc.moveDown(0.5).strokeColor('#E2E8F0').lineWidth(1).moveTo(left, doc.y).lineTo(right, doc.y).stroke().moveDown(0.5);
+    const INK = '#111827';
+    const MUTED = '#4B5563';
+    const LINE = '#1F2937';
+    const FILL = '#F3F4F6';
+    const L = 30;
+    const R = 565;
+    const W = R - L;
+    const SIDE = 185; // width of the right-hand column of the boxes
+    const MID = R - SIDE;
+    const PAD = 6;
+
+    const box = (x: number, y: number, w: number, h: number, fill?: string) => {
+      if (fill) doc.rect(x, y, w, h).fill(fill);
+      doc.rect(x, y, w, h).lineWidth(0.7).strokeColor(LINE).stroke();
     };
-    const row = (label: string, value: string, bold = false) => {
-      const y = doc.y;
-      doc.font(bold ? BOLD : BODY).fontSize(10).fillColor('#0F172A');
-      doc.text(label, left, y, { width: 360 });
-      doc.text(value, 410, y, { width: right - 410, align: 'right' });
-      doc.moveDown(0.3);
+    const text = (s: string, x: number, y: number, w: number, o: { bold?: boolean; size?: number; color?: string; align?: 'left' | 'right' | 'center' } = {}) => {
+      doc.font(o.bold ? BOLD : BODY).fontSize(o.size ?? 8.5).fillColor(o.color ?? INK);
+      doc.text(s, x, y, { width: w, align: o.align ?? 'left', lineGap: 1 });
+      return doc.y;
+    };
+    const heightOf = (s: string, w: number, bold = false, size = 8.5) => {
+      doc.font(bold ? BOLD : BODY).fontSize(size);
+      return doc.heightOfString(s, { width: w, lineGap: 1 });
+    };
+    // "Label   : value" rows; returns the y after the last row.
+    const pairs = (rows: Array<[string, string]>, x: number, y: number, w: number, labelW: number) => {
+      for (const [k, v] of rows) {
+        if (!v) continue;
+        const h = Math.max(heightOf(k, labelW, true), heightOf(`: ${v}`, w - labelW));
+        text(k, x, y, labelW, { bold: true });
+        text(`: ${v}`, x + labelW, y, w - labelW);
+        y += h + 2;
+      }
+      return y;
     };
 
-    doc.font(BOLD).fontSize(18).fillColor('#0F172A').text(d.seller.name);
-    doc.font(BODY).fontSize(9).fillColor('#475569');
-    if (d.seller.address) doc.text(d.seller.address);
-    if (d.seller.gstin) doc.text(`GSTIN: ${d.seller.gstin}  ·  State: ${d.seller.stateName} (${d.seller.stateCode})`);
-    doc.moveDown(0.8);
-    doc.font(BOLD).fontSize(14).fillColor(d.gstReady ? '#15803D' : '#B45309').text(d.title.toUpperCase());
-    doc.font(BODY).fontSize(10).fillColor('#0F172A');
-    doc.text(`Invoice no: ${d.number}    Date: ${d.date}    Booking: ${d.bookingRef}`);
-    line();
-
-    doc.font(BOLD).fontSize(10).text('Bill to');
-    doc.font(BODY).fontSize(10).text(`${d.buyer.name}  ·  ${d.buyer.phone}`);
-    if (d.buyer.address) doc.text(d.buyer.address);
-    doc.text(`Place of supply: ${d.placeOfSupply}`);
-    doc.text(`Service: car cleaning at the customer's address on ${d.serviceDate} (${d.car})${d.sac ? `  ·  SAC ${d.sac}` : ''}`);
-    line();
-
-    doc.font(BOLD).fontSize(10);
-    row('Description', 'Amount (incl. GST)', true);
-    for (const l of d.lines) row(l.text, money(l.amount));
-    for (const x of d.discounts) row(`Less: ${x.text}`, `- ${money(x.amount)}`);
-    if (d.lateFee > 0) row('Late cancellation fee (earlier booking)', money(d.lateFee));
-    line();
-    row('Total', money(d.total), true);
-    row('Taxable value', money(d.taxable));
-    for (const t of d.tax) row(`${t.name} @ ${t.rate}%`, money(t.amount));
-    doc.moveDown(0.3);
-    doc.font(ITALIC).fontSize(9).fillColor('#475569').text(`Amount in words: ${d.inWords}`, left);
-    doc.text(d.payment, left);
-    line();
-    doc.font(BODY).fontSize(8).fillColor('#64748B');
-    if (!d.gstReady) {
-      doc.text('This receipt will be issued as a tax invoice once the business GST details are added in ShineStaff.', left);
+    // ── 1. Header ──
+    let y = 30;
+    const headH = 52;
+    box(L, y, MID - L, headH);
+    box(MID, y, SIDE, headH);
+    if (fs.existsSync(LOGO)) doc.image(LOGO, L + PAD + 2, y + 9, { width: 34, height: 34 });
+    text('CleanCruisers', L + 50, y + 11, 300, { bold: true, size: 19 });
+    text('Doorstep car wash & detailing · Delhi NCR', L + 51, y + 34, 300, { size: 8, color: MUTED });
+    if (d.gstReady) text('Tax Invoice', MID, y + 17, SIDE, { bold: true, size: 17, align: 'center' });
+    else {
+      text('Receipt', MID, y + 10, SIDE, { bold: true, size: 17, align: 'center' });
+      text('GST details not set up yet', MID, y + 33, SIDE, { size: 7.5, color: MUTED, align: 'center' });
     }
-    doc.text('This is a computer-generated invoice and needs no signature.', left);
+    y += headH;
+
+    // ── 2. Seller | QR code and invoice number ──
+    const sellerRows: Array<[string, string]> = [
+      ['GSTIN', d.seller.gstin],
+      ['State', `${d.seller.stateName} (${d.seller.stateCode})`],
+      ['SAC', d.sac],
+    ];
+    const sx = L + PAD;
+    const sw = MID - L - 2 * PAD;
+    let ly = y + PAD;
+    ly = text('Sold By / Service Provider', sx, ly, sw, { bold: true }) + 1;
+    ly = text(d.seller.name.toUpperCase(), sx, ly, sw, { bold: true, size: 9.5 }) + 1;
+    if (d.seller.address) ly = text(d.seller.address, sx, ly, sw) + 4;
+    else ly += 3;
+    ly = pairs(sellerRows, sx, ly, sw, 70);
+    const qrSize = 78;
+    const sellerH = Math.max(ly - y + PAD, qrSize + 40);
+    box(L, y, MID - L, sellerH);
+    box(MID, y, SIDE, sellerH);
+    if (qr) doc.image(qr, MID + (SIDE - qrSize) / 2, y + PAD + 2, { width: qrSize, height: qrSize });
+    text(`Invoice Number: ${d.number}`, MID + PAD, y + sellerH - 26, SIDE - 2 * PAD, { bold: true, align: 'center' });
+    y += sellerH;
+
+    // ── 3. Customer | booking ──
+    const bx = L + PAD;
+    const bw = MID - L - 2 * PAD;
+    let by = text('Invoice To', bx, y + PAD, bw, { bold: true, size: 9 }) + 2;
+    by = pairs(
+      [
+        ['Name', d.buyer.name],
+        ['Phone', phoneText(d.buyer.phone)],
+        ['Address', d.buyer.address],
+        ['Pin code', d.pincode],
+        ['State', `${d.buyer.stateName} (${d.buyer.stateCode})`],
+      ],
+      bx,
+      by,
+      bw,
+      70
+    );
+    const rx = MID + PAD;
+    const rw = SIDE - 2 * PAD;
+    const ry = pairs(
+      [
+        ['Booking ID', d.bookingRef],
+        ['Invoice Date', d.date],
+        ['Service Date', d.serviceDate],
+        ['Car', d.car],
+        ['Place of Supply', d.placeOfSupply],
+        ['Payment', d.payment],
+      ],
+      rx,
+      y + PAD,
+      rw,
+      70
+    );
+    const custH = Math.max(by, ry) - y + PAD;
+    box(L, y, MID - L, custH);
+    box(MID, y, SIDE, custH);
+    y += custH;
+
+    // ── 4. Item table ──
+    const igst = d.tax.length === 1;
+    const cols: Array<{ title: string; w: number; align?: 'left' | 'right' | 'center' }> = igst
+      ? [
+          { title: 'Sr. no', w: 24, align: 'center' },
+          { title: 'Service Description', w: 140 },
+          { title: 'SAC', w: 44, align: 'center' },
+          { title: 'Qty', w: 28, align: 'center' },
+          { title: `Rate (${CUR})`, w: 52, align: 'right' },
+          { title: `Discount (${CUR})`, w: 52, align: 'right' },
+          { title: `Taxable Value (${CUR})`, w: 58, align: 'right' },
+          { title: 'IGST (%)', w: 34, align: 'right' },
+          { title: `IGST (${CUR})`, w: 46, align: 'right' },
+          { title: `Total (${CUR})`, w: 57, align: 'right' },
+        ]
+      : [
+          { title: 'Sr. no', w: 22, align: 'center' },
+          { title: 'Service Description', w: 122 },
+          { title: 'SAC', w: 38, align: 'center' },
+          { title: 'Qty', w: 24, align: 'center' },
+          { title: `Rate (${CUR})`, w: 46, align: 'right' },
+          { title: `Discount (${CUR})`, w: 46, align: 'right' },
+          { title: `Taxable Value (${CUR})`, w: 52, align: 'right' },
+          { title: 'CGST (%)', w: 30, align: 'right' },
+          { title: `CGST (${CUR})`, w: 41, align: 'right' },
+          { title: 'SGST (%)', w: 30, align: 'right' },
+          { title: `SGST (${CUR})`, w: 41, align: 'right' },
+          { title: `Total (${CUR})`, w: 43, align: 'right' },
+        ];
+    const xs: number[] = [];
+    cols.reduce((x, c) => (xs.push(x), x + c.w), L);
+    const CELL = 4;
+    const SIZE = 7.8;
+    const tableRow = (cells: string[], o: { bold?: boolean; fill?: string; minH?: number } = {}) => {
+      const h = Math.max(
+        o.minH ?? 0,
+        ...cells.map((c, k) => heightOf(c, cols[k].w - 2 * CELL, o.bold, SIZE) + 2 * CELL)
+      );
+      if (y + h > 800) {
+        doc.addPage();
+        y = 30;
+      }
+      box(L, y, W, h, o.fill);
+      cells.forEach((c, k) => {
+        if (k > 0) doc.moveTo(xs[k], y).lineTo(xs[k], y + h).lineWidth(0.7).strokeColor(LINE).stroke();
+        text(c, xs[k] + CELL, y + CELL, cols[k].w - 2 * CELL, { bold: o.bold, size: SIZE, align: cols[k].align });
+      });
+      y += h;
+    };
+    tableRow(cols.map((c) => c.title), { bold: true, fill: FILL });
+    const half = d.rate / 2;
+    d.rows.forEach((r, k) => {
+      const taxCells = igst
+        ? [num(d.rate), num(r.tax[0])]
+        : [num(half), num(r.tax[0]), num(half), num(r.tax[1])];
+      tableRow(
+        [
+          String(k + 1),
+          r.text,
+          d.sac || '-',
+          String(r.qty),
+          num(r.rate),
+          r.discount ? num(r.discount) : '-',
+          num(r.taxable),
+          ...taxCells,
+          num(r.total),
+        ],
+        { minH: 22 }
+      );
+    });
+    const sum = (f: (r: InvoiceRow) => number) => d.rows.reduce((s, r) => s + f(r), 0);
+    const discountSum = sum((r) => r.discount);
+    tableRow(
+      [
+        '',
+        'Total',
+        '',
+        String(sum((r) => r.qty)),
+        '',
+        discountSum ? num(discountSum) : '-',
+        num(d.taxable),
+        ...(igst ? ['', num(d.tax[0].amount)] : ['', num(d.tax[0].amount), '', num(d.tax[1].amount)]),
+        num(d.total),
+      ],
+      { bold: true, fill: FILL }
+    );
+
+    // ── 5. Amount in words ──
+    const words = `Amount in Words: ${d.inWords}`;
+    const wordsH = heightOf(words, W - 2 * PAD, true, 9) + 2 * PAD;
+    box(L, y, W, wordsH);
+    text('Amount in Words: ', L + PAD, y + PAD, W, { bold: true, size: 9 });
+    text(d.inWords, L + PAD + doc.font(BOLD).fontSize(9).widthOfString('Amount in Words: '), y + PAD, W - 120, { size: 9 });
+    y += wordsH;
+
+    // ── 6. Footer: seller and support | signature note ──
+    let fy = text(d.seller.name, L + PAD, y + PAD, MID - L - 2 * PAD, { bold: true, size: 9 }) + 2;
+    fy = pairs(
+      [
+        ['GSTIN', d.seller.gstin],
+        ['WhatsApp', d.supportWhatsApp ? phoneText(d.supportWhatsApp) : ''],
+        ['Email', SUPPORT_EMAIL],
+        ['Website', 'cleancruisers.in'],
+      ],
+      L + PAD,
+      fy,
+      MID - L - 2 * PAD,
+      70
+    );
+    const footH = Math.max(fy - y + PAD, 62);
+    box(L, y, MID - L, footH);
+    box(MID, y, SIDE, footH);
+    text('Computer-generated invoice.', MID + PAD, y + footH / 2 - 14, SIDE - 2 * PAD, { bold: true, align: 'center' });
+    text('No signature required.', MID + PAD, y + footH / 2 + 1, SIDE - 2 * PAD, { color: MUTED, align: 'center' });
+    y += footH;
+    box(L, y, W, 20);
+    text('Whether the tax is payable on reverse charge - No', L + PAD, y + 6, W, { bold: true });
+    y += 20;
+
+    // ── 7. Terms ──
+    y += 14;
+    if (y > 700) {
+      doc.addPage();
+      y = 30;
+    }
+    text('Terms & Conditions:', L, y, W, { bold: true, size: 9 });
+    y = doc.y + 3;
+    const contact = [
+      d.supportWhatsApp ? `WhatsApp us at ${phoneText(d.supportWhatsApp)}` : '',
+      `email ${SUPPORT_EMAIL}`,
+    ]
+      .filter(Boolean)
+      .join(' or ');
+    const terms = [
+      `For any question about this service, ${contact} with your booking ID ${d.bookingRef}.`,
+      `The service was carried out at the customer's address on ${d.serviceDate}. Prices include GST; discounts shown have been taken off the taxable value.`,
+      'We never ask for your OTP, UPI PIN, CVV or bank details. Please do not share them with anyone.',
+      d.link ? `Scan the QR code or open ${d.link} to view or download this invoice again.` : '',
+      d.gstReady ? '' : 'This receipt will be issued as a tax invoice once the business GST details are added.',
+    ].filter(Boolean);
+    terms.forEach((t, k) => {
+      text(`${k + 1}.`, L, y, 14, { size: 8, color: MUTED });
+      y = text(t, L + 14, y, W - 14, { size: 8, color: MUTED }) + 2;
+    });
     doc.end();
   });
+};
