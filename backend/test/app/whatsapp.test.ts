@@ -24,7 +24,7 @@ import { processMessageQueue, setFetchForTests } from '../../src/app/whatsapp/se
 import { renderTemplate, TEMPLATES, paramCount, TemplateKey } from '../../src/app/whatsapp/templates';
 import { handSentText } from '../../src/app/whatsapp/manual';
 import { queueAdminWhatsApp, queuePlanEndingReminders } from '../../src/app/whatsapp/reminders';
-import { invoiceCode, invoiceData, invoiceSig, invoiceUrl, refOfInvoiceCode, rupeesInWords, stateOfPincode, taxSplit } from '../../src/app/invoice/invoice';
+import { invoiceCode, invoiceData, invoiceRows, invoiceSig, invoiceUrl, refOfInvoiceCode, rupeesInWords, stateOfPincode, taxSplit } from '../../src/app/invoice/invoice';
 
 useTestDb();
 
@@ -287,6 +287,33 @@ describe('GST invoice', () => {
       expect(t.tax[0].amount).toBe(t.tax[1].amount);
       expect(Math.round((t.taxable + t.tax[0].amount * 2) * 100)).toBe(total * 100);
     }
+  });
+
+  it('invoice table rows add up to the bill totals to the paisa', () => {
+    const cents = (n: number) => Math.round(n * 100);
+    const items = [
+      { text: 'Premium wash', qty: 1, amount: 649 },
+      { text: 'Tyre shine', qty: 2, amount: 198 },
+      { text: 'Late cancellation fee', qty: 1, amount: 50, noDiscount: true },
+    ];
+    for (const same of [true, false]) {
+      for (const discount of [0, 1, 37, 100, 333]) {
+        const total = 649 + 198 + 50 - discount;
+        const t = taxSplit(total, 18, same);
+        const rows = invoiceRows(items, discount, total, t.taxable, t.tax, 18);
+        expect(rows).toHaveLength(3);
+        expect(rows.reduce((s, r) => s + cents(r.total), 0)).toBe(cents(total));
+        expect(rows.reduce((s, r) => s + cents(r.discount), 0)).toBe(cents(discount));
+        expect(rows.reduce((s, r) => s + cents(r.taxable), 0)).toBe(cents(t.taxable));
+        t.tax.forEach((x, k) => expect(rows.reduce((s, r) => s + cents(r.tax[k]), 0)).toBe(cents(x.amount)));
+        expect(rows[2].discount).toBe(0); // no discount on the late fee
+        for (const r of rows) {
+          expect(cents(r.taxable) + r.tax.reduce((s, x) => s + cents(x), 0)).toBe(cents(r.total));
+          if (same) expect(r.tax[0]).toBe(r.tax[1]);
+        }
+      }
+    }
+    expect(invoiceRows(items, 0, 897, 760.17, [{ name: 'IGST', rate: 18, amount: 136.83 }], 18)[1].rate).toBe(99);
   });
 
   it('amounts in words and states of pincodes', () => {
