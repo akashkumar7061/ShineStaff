@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { login, register, forgotPassword, resetPassword, getProfile, updateProfile, refresh, logout, subscribePush } from '../controllers/authController';
-import { authenticateJWT } from '../middleware/auth';
+import { authenticateJWT, authorizeRoles } from '../middleware/auth';
 import { vapidPublicKey } from '../utils/push';
 
 const router = Router();
 
 router.post('/login', login);
-router.post('/register', register);
+// Only an admin can create accounts (workers are added from Worker Management).
+router.post('/register', authenticateJWT, authorizeRoles('admin'), register);
 router.post('/refresh', refresh);
 router.post('/logout', logout);
 router.post('/forgot-password', forgotPassword);
