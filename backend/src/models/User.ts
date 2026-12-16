@@ -28,6 +28,11 @@ export interface IUser extends Document {
   /** What this worker can do beyond washes (e.g. 'detailing'); the customer
    *  app only assigns detailing jobs to workers with that skill. */
   skills?: string[];
+  /** Forgot-password code (bcrypt hash), when it expires, wrong tries and when it was sent. */
+  resetCodeHash?: string | null;
+  resetCodeExpires?: Date | null;
+  resetCodeTries?: number;
+  resetCodeSentAt?: Date | null;
   pushSubscriptions?: Array<{
     endpoint: string;
     keys: {
@@ -67,6 +72,11 @@ const UserSchema = new Schema<IUser>({
   },
   lastActive: { type: Date },
   skills: { type: [String], default: [] },
+  // Never sent back with a user (select: false).
+  resetCodeHash: { type: String, default: null, select: false },
+  resetCodeExpires: { type: Date, default: null, select: false },
+  resetCodeTries: { type: Number, default: 0, select: false },
+  resetCodeSentAt: { type: Date, default: null, select: false },
   pushSubscriptions: {
     type: [{
       endpoint: { type: String, required: true },

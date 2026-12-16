@@ -148,9 +148,10 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
         company,
         weeklyHoliday,
         skills: detailing ? ['detailing'] : [],
-        photoDataUrl
+        photoDataUrl,
+        newPassword: password || undefined
       });
-      alert('Worker details updated successfully!');
+      alert(password ? 'Worker details and password updated. The worker is logged out on other phones and must log in with the new password.' : 'Worker details updated successfully!');
       setEditModalOpen(false);
       resetForm();
       fetchWorkers();
@@ -244,6 +245,8 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
 
   const handleOpenEdit = (worker: any) => {
     setEditingWorkerId(worker._id);
+    setPassword('');
+    setShowRegisterPassword(false);
     setName(worker.name);
     setEmail(worker.email);
     setPhone(worker.phone);
@@ -656,7 +659,31 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-450 uppercase mb-1.5">Phone Number</label>
-                <input type="text" required value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 p-3 outline-none focus:border-secondary" />
+                <input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile number" className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 p-3 outline-none focus:border-secondary" />
+                <span className="block text-[10px] text-slate-400 mt-1">The worker logs in with this number.</span>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-450 uppercase mb-1.5">New Password</label>
+                <div className="relative">
+                  <input
+                    type={showRegisterPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={6}
+                    autoComplete="new-password"
+                    placeholder="Leave blank to keep the current password"
+                    className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 p-3 pr-10 outline-none focus:border-secondary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegisterPassword(!showRegisterPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {showRegisterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <span className="block text-[10px] text-slate-400 mt-1">At least 6 characters. Saving a new password logs the worker out on other phones.</span>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

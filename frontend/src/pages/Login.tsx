@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import api from '../utils/api';
-import { Lock, Mail, Sparkles, Sun, Moon, ArrowRight, CheckCircle2, User, Phone, Eye, EyeOff } from 'lucide-react';
+import { Lock, Mail, Sparkles, Sun, Moon, ArrowRight, CheckCircle2, Phone, Eye, EyeOff } from 'lucide-react';
 
 const Login: React.FC = () => {
   const { login } = useAuth();
@@ -11,29 +11,20 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
 
   // Mode select: Sign In vs Sign Up
-  const [isSignUp, setIsSignUp] = useState(false);
 
   // Common inputs
   const [email, setEmail] = useState('');
   const [loginPhone, setLoginPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Signup inputs
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<'admin' | 'worker'>('worker');
-  const [company, setCompany] = useState<'SofaShine' | 'CleanCruisers' | 'Both'>('Both');
-
   // Forgot password flow states
   const [forgotFlow, setForgotFlow] = useState(false);
   const [resetCodeSent, setResetCodeSent] = useState(false);
-  const [resetCode, setResetCode] = useState('');
   const [userInputCode, setUserInputCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -61,36 +52,6 @@ const Login: React.FC = () => {
     }
   };
 
-  const handleSignUpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-
-    try {
-      const res = await api.post('/auth/register', {
-        name,
-        email: `${phone}@shinestaff.com`,
-        password,
-        phone,
-        role,
-        company
-      });
-      const { token, refreshToken, user } = res.data;
-      login(token, refreshToken, user);
-
-      if (user.role === 'admin') {
-        navigate('/admin/jobs');
-      } else {
-        navigate('/worker');
-      }
-    } catch (err: any) {
-      console.error(err);
-      setError(err.response?.data?.message || 'Registration failed. Check inputs.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -98,9 +59,8 @@ const Login: React.FC = () => {
 
     try {
       const res = await api.post('/auth/forgot-password', { email });
-      setResetCode(res.data.resetCode); // Mock validation helper
       setResetCodeSent(true);
-      setSuccessMsg('Reset code sent to your email.');
+      setSuccessMsg(res.data.message || 'Reset code sent to your email.');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Email not found');
     } finally {
@@ -113,14 +73,8 @@ const Login: React.FC = () => {
     setLoading(true);
     setError(null);
 
-    if (userInputCode !== resetCode) {
-      setError('Invalid security code');
-      setLoading(false);
-      return;
-    }
-
     try {
-      await api.post('/auth/reset-password', { email, newPassword });
+      await api.post('/auth/reset-password', { email, code: userInputCode, newPassword });
       setSuccessMsg('Password changed successfully! You can log in now.');
       setTimeout(() => {
         setForgotFlow(false);
@@ -168,30 +122,6 @@ const Login: React.FC = () => {
         {/* Auth Panel glass card */}
         <div className="glass-card p-8 border border-white/20 dark:border-white/5 shadow-xl">
           
-          {/* Tab selector */}
-          {!forgotFlow && (
-            <div className="flex border-b border-slate-100 dark:border-slate-800 mb-6">
-              <button
-                type="button"
-                onClick={() => { setIsSignUp(false); setError(null); }}
-                className={`flex-1 pb-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors ${
-                  !isSignUp ? 'border-secondary text-secondary' : 'border-transparent text-slate-400'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => { setIsSignUp(true); setError(null); }}
-                className={`flex-1 pb-3 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors ${
-                  isSignUp ? 'border-secondary text-secondary' : 'border-transparent text-slate-400'
-                }`}
-              >
-                Sign Up
-              </button>
-            </div>
-          )}
-
           {error && (
             <div className="mb-6 rounded-xl bg-danger/10 border border-danger/20 p-4 text-xs text-danger flex items-center space-x-2">
               <span>⚠️</span>
@@ -207,7 +137,7 @@ const Login: React.FC = () => {
           )}
 
           {/* 1. Sign In Form */}
-          {!forgotFlow && !isSignUp && (
+          {!forgotFlow && (
             <form onSubmit={handleLoginSubmit} className="space-y-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Mobile Number</label>
@@ -281,84 +211,6 @@ const Login: React.FC = () => {
               >
                 {loading ? 'Logging in...' : 'Sign In'}
                 {!loading && <ArrowRight className="ml-2 h-4 w-4" />}
-              </button>
-            </form>
-          )}
-
-          {/* 2. Sign Up Form */}
-          {!forgotFlow && isSignUp && (
-            <form onSubmit={handleSignUpSubmit} className="space-y-4">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1.5 uppercase">Full Name</label>
-                <div className="relative">
-                  <User className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="John Doe"
-                    className="w-full rounded-custom border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 py-3 pl-11 pr-4 text-xs outline-none focus:border-secondary transition-colors"
-                  />
-                </div>
-              </div>
-
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-450 mb-1.5 uppercase">Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type={showSignUpPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-custom border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 py-3 pl-11 pr-12 text-xs outline-none focus:border-secondary transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSignUpPassword(!showSignUpPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-650 dark:hover:text-slate-200"
-                  >
-                    {showSignUpPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1.5 uppercase">Phone Number</label>
-                <div className="relative">
-                  <Phone className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+919876543210"
-                    className="w-full rounded-custom border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 py-3 pl-11 pr-4 text-xs outline-none focus:border-secondary transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1.5 uppercase">Role Type</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as any)}
-                  className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 p-3 outline-none focus:border-secondary"
-                >
-                  <option value="worker">Worker</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="btn-blue-gradient w-full flex items-center justify-center rounded-custom py-3.5 text-xs font-bold transition-transform active:scale-95 disabled:opacity-50 mt-2"
-              >
-                {loading ? 'Creating Account...' : 'Register & Join'}
               </button>
             </form>
           )}

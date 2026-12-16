@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import User from '../models/User';
+import RefreshToken from '../models/RefreshToken';
+import { MIN_PASSWORD_LENGTH, staffPhoneToSave } from '../utils/phone';
 import Attendance from '../models/Attendance';
 import Job from '../models/Job';
 import Overtime from '../models/Overtime';
@@ -123,7 +125,12 @@ export const addWorker = async (req: Request, res: Response) => {
     } = req.body;
 
     try {
-      const targetEmail = email || `${phone}@shinestaff.com`;
+      const checked = await staffPhoneToSave(phone);
+      if ('error' in checked) return res.status(checked.status).json({ message: checked.error });
+      if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+        return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+      }
+      const targetEmail = email || `${checked.phone}@shinestaff.com`;
       const existing = await User.findOne({ email: targetEmail });
       if (existing) {
         return res.status(400).json({ message: 'Email already in use' });
@@ -135,7 +142,7 @@ export const addWorker = async (req: Request, res: Response) => {
       }
 
       const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash(password || 'worker123', salt);
+      const hashedPassword = await bcrypt.hash(password, salt);
 
       // Auto-resolve Worker Home Location GPS
       const settings = await Settings.findOne({ settingsId: 'global' });
@@ -154,7 +161,7 @@ export const addWorker = async (req: Request, res: Response) => {
         password: hashedPassword,
         role: 'worker',
         company,
-        phone,
+        phone: checked.phone,
         address,
         homeLocation: {
           address: finalHome.address || address || '',
@@ -198,7 +205,8 @@ export const addWorker = async (req: Request, res: Response) => {
       weeklyHoliday,
       status,
       skills,
-      photoDataUrl
+      photoDataUrl,
+      newPassword
     } = req.body;
 
     try {
@@ -207,13 +215,27 @@ export const addWorker = async (req: Request, res: Response) => {
         return res.status(404).json({ message: 'Worker not found' });
       }
 
+      // Mobile number (the worker logs in with it): valid and not someone else's.
+      let newPhone: string | null = null;
+      if (phone && phone !== worker.phone) {
+        const checked = await staffPhoneToSave(phone, worker._id.toString());
+        if ('error' in checked) return res.status(checked.status).json({ message: checked.error });
+        newPhone = checked.phone;
+      }
+      // New password set by the admin (blank: keep the current one).
+      const resetPassword = typeof newPassword === 'string' && newPassword.length > 0;
+      if (resetPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
+        return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+      }
+
       if (photoDataUrl && !photoDataUrl.startsWith('http')) {
         worker.photo = await uploadToCloudinary(photoDataUrl, 'worker_photos');
       }
 
       worker.name = name || worker.name;
       worker.email = email || worker.email;
-      worker.phone = phone || worker.phone;
+      if (newPhone) worker.phone = newPhone;
+      if (resetPassword) worker.password = await bcrypt.hash(newPassword, await bcrypt.genSalt(10));
       worker.address = address !== undefined ? address : worker.address;
       if (weeklyHoliday !== undefined) {
         worker.weeklyHoliday = weeklyHoliday;
@@ -260,6 +282,8 @@ export const addWorker = async (req: Request, res: Response) => {
       worker.status = status || worker.status;
 
       await worker.save();
+      // A new password ends the worker's sessions on every phone.
+      if (resetPassword) await RefreshToken.deleteMany({ userId: worker._id });
 
     logAudit(req, {
       action: 'updated',
@@ -267,6 +291,14 @@ export const addWorker = async (req: Request, res: Response) => {
       entityId: worker._id.toString(),
       summary: `Edited worker profile for ${worker.name}`
     });
+    if (resetPassword) {
+      logAudit(req, {
+        action: 'updated',
+        entityType: 'Worker',
+        entityId: worker._id.toString(),
+        summary: `Password reset by admin for ${worker.name}`
+      });
+    }
 
     try {
       getIO()?.emit('adminNotification', {
@@ -279,7 +311,8 @@ export const addWorker = async (req: Request, res: Response) => {
       console.error('Failed to emit worker update socket notification:', socketErr);
     }
 
-    res.status(200).json({ message: 'Worker updated successfully', worker });
+    const { password: _hash, ...safeWorker } = worker.toObject();
+    res.status(200).json({ message: 'Worker updated successfully', worker: safeWorker });
   } catch (error: any) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
