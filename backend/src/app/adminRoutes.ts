@@ -13,7 +13,7 @@ import { bookingIn } from './routes';
 import { availability } from './services/bookings';
 import * as admin from './services/admin';
 import * as cat from './services/adminCatalog';
-import { customerDetail, listCustomers } from './services/adminCustomers';
+import { customerDetail, listCustomers, waitingAreas } from './services/adminCustomers';
 import { dayBoard, rainForDay } from './services/dayBoard';
 import { invoicePdfFor } from './services/invoices';
 import mongoose from 'mongoose';
@@ -73,6 +73,7 @@ export const appAdminRouter = (): Router => {
     '/customers',
     run(async (req) => listCustomers({ q: str(req.query.q), page: Number(str(req.query.page)) || 1 }))
   );
+  r.get('/waiting-areas', run(async () => waitingAreas()));
   r.get('/customers/:phone', run(async (req) => customerDetail(req.params.phone)));
 
   r.get('/inbox', run(async () => ({ items: await admin.inbox() })));

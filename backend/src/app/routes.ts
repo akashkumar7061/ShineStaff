@@ -274,6 +274,20 @@ export const appRouter = (): Router => {
   );
   r.get('/referral', send((req) => profile.referral(phoneOf(req))));
 
+  // "Notify me when we launch" for customers outside the served area.
+  r.get('/launch-interest', send((req) => profile.launchInterest(phoneOf(req))));
+  r.post(
+    '/launch-interest',
+    send((req) => {
+      const b = obj(req.body, 'body');
+      const pincode = str(b.pincode, 'pincode', 6).trim();
+      if (pincode && !/^\d{6}$/.test(pincode)) throw invalid('pincode', 'Enter a 6-digit pincode.');
+      const lat = typeof b.lat === 'number' && Number.isFinite(b.lat) && Math.abs(b.lat) <= 90 ? b.lat : null;
+      const lng = typeof b.lng === 'number' && Number.isFinite(b.lng) && Math.abs(b.lng) <= 180 ? b.lng : null;
+      return profile.notifyOnLaunch(phoneOf(req), { pincode, area: str(b.area, 'area', 120).trim(), lat, lng });
+    })
+  );
+
   r.use((_req: Request, res: Response) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.', details: {} } });
   });

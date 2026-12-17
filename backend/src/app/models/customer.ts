@@ -297,3 +297,30 @@ const AppMessageSchema = new Schema<IAppMessage>(
 );
 
 export const AppMessage = mongoose.model<IAppMessage>('AppMessage', AppMessageSchema);
+
+// ── Launch interest ("Notify me when we launch") ─────────────────────────────
+
+/** A customer outside the served area who asked to be told when we start
+ *  there. One per customer: asking again moves it to the new place. */
+export interface ILaunchInterest extends Document {
+  phone: string;
+  pincode: string; // '' when only a map pin is known
+  area: string; // the area / society as the customer typed it
+  lat?: number | null;
+  lng?: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const LaunchInterestSchema = new Schema<ILaunchInterest>(
+  {
+    phone: { type: String, required: true, unique: true, match: /^[6-9]\d{9}$/ },
+    pincode: { type: String, default: '', index: true },
+    area: { type: String, default: '', trim: true },
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
+  },
+  stamps
+);
+
+export const LaunchInterest = mongoose.model<ILaunchInterest>('AppLaunchInterest', LaunchInterestSchema);

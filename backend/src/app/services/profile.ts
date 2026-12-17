@@ -2,11 +2,11 @@
 
 import Job from '../../models/Job';
 import { CatalogPlan, CatalogService } from '../models/catalog';
-import { AppAddress, AppCustomer, AppMessage, Coupon, CreditEntry, PlanSubscription } from '../models/customer';
+import { AppAddress, AppCustomer, AppMessage, Coupon, CreditEntry, LaunchInterest, PlanSubscription } from '../models/customer';
 import { deleteFirebaseUser } from '../auth';
 import { ApiCode, ApiError, invalid } from '../errors';
 import { couponConditions, couponHeadline } from '../rules/pricing';
-import { hhmm } from '../time';
+import { hhmm, isoIst } from '../time';
 import { AppState, appState, coverageFor, creditLots, getCustomer, isObjectId, isUpcoming, savedAddressView, walletEntryView } from './common';
 import { checkedAddress, isFirstBooking, myPlans, settings } from './bookings';
 import { AddressIn } from './common';
@@ -73,6 +73,35 @@ export const coverage = async (x: { lat?: number; lng?: number; pincode?: string
   return { coverage: c, areaName: c === 'covered' ? 'Delhi NCR' : null };
 };
 
+// ── Launch interest ───────────────────────────────────────────────────────────
+
+const launchInterestView = (x: { pincode: string; area: string; updatedAt: Date } | null) => ({
+  registered: !!x,
+  pincode: x?.pincode || null,
+  area: x?.area || null,
+  at: x ? isoIst(x.updatedAt) : null,
+});
+
+/** Has this customer asked to be told when we launch in their area? */
+export const launchInterest = async (phone: string) =>
+  launchInterestView(await LaunchInterest.findOne({ phone }).lean());
+
+/** "Notify me when we launch": saves where the customer is (one entry each). */
+export const notifyOnLaunch = async (
+  phone: string,
+  x: { pincode: string; area: string; lat: number | null; lng: number | null }
+) => {
+  if (!x.pincode && (x.lat === null || x.lng === null)) {
+    throw invalid('pincode', 'Add your pincode or use your location first.');
+  }
+  const saved = await LaunchInterest.findOneAndUpdate(
+    { phone },
+    { $set: { pincode: x.pincode, area: x.area, lat: x.lat, lng: x.lng } },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  ).lean();
+  return launchInterestView(saved);
+};
+
 // ── Profile ───────────────────────────────────────────────────────────────────
 
 /** A friend's code can be added once, until the customer's first wash is
@@ -136,7 +165,10 @@ export const updateMe = async (
  */
 export const deleteAccount = async (phone: string) => {
   const c = await AppCustomer.findOne({ phone });
-  if (!c) return { deleted: true };
+  if (!c) {
+    await LaunchInterest.deleteMany({ phone });
+    return { deleted: true };
+  }
   const jobs = await Job.find({ source: 'app', 'app.phone': phone, 'app.accountDeletedAt': null })
     .select('_id status workerId app')
     .lean();
@@ -160,6 +192,7 @@ export const deleteAccount = async (phone: string) => {
     CreditEntry.deleteMany({ phone }),
     PlanSubscription.deleteMany({ phone }),
     AppMessage.deleteMany({ phone }),
+    LaunchInterest.deleteMany({ phone }),
   ]);
   await AppCustomer.deleteOne({ _id: c._id });
   console.info(`[app api] an app account was deleted (${jobs.length} past bookings kept for the accounts)`);

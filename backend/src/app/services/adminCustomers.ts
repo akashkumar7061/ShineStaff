@@ -3,7 +3,7 @@
 
 import Job from '../../models/Job';
 import { ApiCode, ApiError } from '../errors';
-import { AppAddress, AppCustomer, CreditEntry, PlanSubscription } from '../models/customer';
+import { AppAddress, AppCustomer, CreditEntry, LaunchInterest, PlanSubscription } from '../models/customer';
 import { isoIst, now } from '../time';
 import { appState, creditBalance } from './common';
 import { planView } from './bookings';
@@ -139,6 +139,44 @@ export const customerDetail = async (phone: string) => {
       phone: r.phone,
       name: r.name ?? '',
       joinedAt: isoIst((r as unknown as { createdAt: Date }).createdAt),
+    })),
+  };
+};
+
+
+// ── Waiting areas ("Notify me when we launch") ───────────────────────────────
+
+/**
+ * Where customers outside the served area are waiting: one row per pincode
+ * (most people first), and the latest requests with who asked, so the team
+ * can message them on WhatsApp when they start there.
+ */
+export const waitingAreas = async () => {
+  const all = await LaunchInterest.find().sort({ updatedAt: -1 }).lean();
+  const names = new Map(
+    (await AppCustomer.find({ phone: { $in: all.map((x) => x.phone) } }).select('phone name').lean()).map((c) => [c.phone, c.name])
+  );
+  const byPin = new Map<string, { pincode: string; count: number; lastAt: Date; areas: string[] }>();
+  for (const x of all) {
+    const key = x.pincode || 'map pin only';
+    const row = byPin.get(key) ?? { pincode: key, count: 0, lastAt: x.updatedAt, areas: [] };
+    row.count += 1;
+    if (x.updatedAt > row.lastAt) row.lastAt = x.updatedAt;
+    const a = x.area.trim();
+    if (a && row.areas.length < 3 && !row.areas.some((y) => y.toLowerCase() === a.toLowerCase())) row.areas.push(a);
+    byPin.set(key, row);
+  }
+  return {
+    total: all.length,
+    areas: [...byPin.values()]
+      .sort((a, b) => b.count - a.count || b.lastAt.getTime() - a.lastAt.getTime())
+      .map((r) => ({ ...r, lastAt: isoIst(r.lastAt) })),
+    recent: all.slice(0, 200).map((x) => ({
+      phone: x.phone,
+      name: names.get(x.phone) ?? '',
+      pincode: x.pincode,
+      area: x.area,
+      at: isoIst(x.updatedAt),
     })),
   };
 };
