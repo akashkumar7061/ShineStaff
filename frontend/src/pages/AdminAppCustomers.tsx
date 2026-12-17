@@ -4,7 +4,7 @@
 
 import React, { useEffect, useState } from 'react';
 import api from '../utils/api';
-import { Users, Search, X, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Users, Search, X, ChevronLeft, ChevronRight, AlertTriangle, MapPin } from 'lucide-react';
 
 const errMsg = (e: any) => e?.response?.data?.message || 'Something went wrong. Please try again.';
 
@@ -198,6 +198,93 @@ const CustomerPanel: React.FC<{ phone: string; onClose: () => void; onOpen: (p: 
   );
 };
 
+/** "Notify me when we launch": where people outside the served area are waiting. */
+const WaitingAreas: React.FC = () => {
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    api
+      .get('/app-admin/waiting-areas')
+      .then((r) => setD(r.data))
+      .catch((e) => setErr(errMsg(e)));
+  }, []);
+  const people = d ? (showAll ? d.recent : d.recent.slice(0, 10)) : [];
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2">
+          <MapPin className="h-4 w-4 text-secondary" /> Waiting areas
+        </h3>
+        <p className="text-xs text-slate-400 mt-0.5">
+          People outside our area who tapped "Notify me when we launch" in the app. Message them on WhatsApp when we start there.
+        </p>
+      </div>
+      {err && <p className="text-xs font-semibold text-red-600">{err}</p>}
+      {d && d.total === 0 && <Empty text="Nobody is waiting yet." />}
+      {d && d.total > 0 && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className={`${card} overflow-x-auto`}>
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th className={th}>Pincode</th>
+                  <th className={th}>People</th>
+                  <th className={th}>Areas they typed</th>
+                  <th className={th}>Last asked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.areas.map((a: any) => (
+                  <tr key={a.pincode} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className={`${td} font-semibold`}>{a.pincode}</td>
+                    <td className={td}>{a.count}</td>
+                    <td className={`${td} whitespace-normal`}>{a.areas.join(', ') || '–'}</td>
+                    <td className={td}>{day(a.lastAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={`${card} overflow-x-auto`}>
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th className={th}>Name</th>
+                  <th className={th}>Mobile</th>
+                  <th className={th}>Pincode</th>
+                  <th className={th}>Area</th>
+                  <th className={th}>Asked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((x: any) => (
+                  <tr key={x.phone} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className={`${td} font-semibold`}>{x.name || <span className="text-slate-400 font-normal">No name yet</span>}</td>
+                    <td className={td}>
+                      <a href={`https://wa.me/91${x.phone}`} target="_blank" rel="noreferrer" className="text-secondary hover:underline">
+                        {phoneLabel(x.phone)}
+                      </a>
+                    </td>
+                    <td className={td}>{x.pincode || '–'}</td>
+                    <td className={`${td} whitespace-normal`}>{x.area || '–'}</td>
+                    <td className={td}>{day(x.at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {d.recent.length > 10 && (
+              <button onClick={() => setShowAll(!showAll)} className="w-full border-t border-slate-100 dark:border-slate-800 py-2 text-xs font-semibold text-secondary">
+                {showAll ? 'Show fewer' : `Show all ${d.recent.length}`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const AdminAppCustomers: React.FC = () => {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -313,6 +400,8 @@ const AdminAppCustomers: React.FC = () => {
           </button>
         </div>
       )}
+
+      <WaitingAreas />
 
       {open && <CustomerPanel phone={open} onClose={() => setOpen(null)} onOpen={setOpen} />}
     </div>
