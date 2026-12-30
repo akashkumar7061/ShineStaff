@@ -16,6 +16,7 @@ import {
   Calendar,
   CreditCard,
   UserCheck,
+  UserMinus,
   Star,
   CheckCircle,
   Briefcase,
@@ -29,6 +30,8 @@ interface AdminWorkersProps {
 
 const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
   const [workers, setWorkers] = useState<any[]>([]);
+  // Current workers, or the ones who left the company.
+  const [showLeft, setShowLeft] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedWorkerDetails, setSelectedWorkerDetails] = useState<any>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -63,7 +66,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
   const fetchWorkers = async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/workers?company=${companyFilter}`);
+      const res = await api.get(`/workers?company=${companyFilter}&includeLeft=true`);
       setWorkers(res.data);
     } catch (err) {
       console.error('Failed to load workers:', err);
@@ -187,17 +190,18 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
     }
   };
 
-  const handleDeleteWorker = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this worker permanently?')) return;
+  const handleWorkerLeft = async (worker: any) => {
+    const id = worker._id;
+    if (!window.confirm(`Mark ${worker.name} as left the company?\n\nThey can no longer log in or get bookings. Their name and old work stay in your records and exports.`)) return;
     try {
       await api.delete(`/workers/${id}`);
-      alert('Worker deleted successfully');
+      alert(`${worker.name} is now under "Left company".`);
       fetchWorkers();
       window.dispatchEvent(new CustomEvent('socket-update', {
         detail: { type: 'WORKER_STATUS_CHANGED', workerId: id, status: 'deleted' }
       }));
     } catch (err: any) {
-      alert('Failed to delete worker');
+      alert(err.response?.data?.message || 'Could not mark the worker as left');
     }
   };
 
@@ -294,6 +298,9 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
     }
   };
 
+  const leftWorkers = workers.filter((w) => w.leftAt);
+  const shownWorkers = showLeft ? leftWorkers : workers.filter((w) => !w.leftAt);
+
   return (
     <div className="space-y-6">
       
@@ -313,6 +320,26 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
         </button>
       </div>
 
+      {(leftWorkers.length > 0 || showLeft) && (
+        <div className="flex space-x-2">
+          {[false, true].map((left) => (
+            <button
+              key={String(left)}
+              type="button"
+              onClick={() => setShowLeft(left)}
+              aria-pressed={showLeft === left}
+              className={`rounded-full px-4 py-2 text-xs font-bold border ${
+                showLeft === left
+                  ? 'bg-secondary/15 text-secondary border-secondary/30'
+                  : 'bg-transparent text-slate-500 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {left ? `Left company (${leftWorkers.length})` : `Working now (${workers.length - leftWorkers.length})`}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Workers table */}
       <div className="glass-card overflow-hidden">
         {loading ? (
@@ -321,9 +348,9 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
               <div key={n} className="animate-shimmer h-12 w-full rounded-lg" />
             ))}
           </div>
-        ) : workers.length === 0 ? (
+        ) : shownWorkers.length === 0 ? (
           <div className="text-center py-12 text-slate-400 text-sm">
-            No workers registered for this criteria.
+            {showLeft ? 'Nobody here has left.' : 'No workers registered for this criteria.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -340,7 +367,7 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                {workers.map((worker) => (
+                {shownWorkers.map((worker) => (
                   <tr key={worker._id} className="hover:bg-slate-50/40 dark:hover:bg-slate-900/40 transition-colors">
                     <td className="px-6 py-4">
                       <div className="flex items-center space-x-3">
@@ -417,8 +444,13 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                         }`}
                       >
                         {worker.status === 'active' ? <ToggleRight className="h-6 w-6" /> : <ToggleLeft className="h-6 w-6" />}
-                        <span className="text-[10px] uppercase">{worker.status}</span>
+                        <span className="text-[10px] uppercase">{worker.leftAt ? 'Bring back' : worker.status}</span>
                       </button>
+                      {worker.leftAt && (
+                        <span className="block text-[10px] text-slate-400 mt-0.5">
+                          Left {new Date(worker.leftAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </span>
+                      )}
                     </td>
 
                     {/* Aadhaar */}
@@ -443,13 +475,15 @@ const AdminWorkers: React.FC<AdminWorkersProps> = ({ companyFilter }) => {
                         >
                           <Edit className="h-4 w-4" />
                         </button>
+                        {!worker.leftAt && (
                         <button
-                          onClick={() => handleDeleteWorker(worker._id)}
+                          onClick={() => handleWorkerLeft(worker)}
                           className="rounded-full bg-slate-100 dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-450 hover:bg-danger/10 hover:text-danger"
-                          title="Delete Worker"
+                          title="Left the company"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <UserMinus className="h-4 w-4" />
                         </button>
+                        )}
                       </div>
                     </td>
                   </tr>

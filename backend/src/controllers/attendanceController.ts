@@ -5,10 +5,11 @@ import User from '../models/User';
 import { uploadToCloudinary } from '../config/cloudinary';
 import { AuthRequest } from '../middleware/auth';
 import { logAudit } from '../utils/auditLog';
+import { workerForExport } from '../utils/workerNames';
 
-export const getTodayAttendance = async (req: Request, res: Response) => {
+export const getTodayAttendance = async (req: AuthRequest, res: Response) => {
   try {
-    const { startDate, endDate, date } = req.query;
+    const { startDate, endDate, date, forExport } = req.query;
     const filter: any = {};
     if (startDate && endDate) {
       filter.date = { $gte: String(startDate), $lte: String(endDate) };
@@ -18,7 +19,9 @@ export const getTodayAttendance = async (req: Request, res: Response) => {
       filter.date = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
     }
     const logs = await Attendance.find(filter)
-      .populate('workerId', 'name email phone company photo status')
+      .populate(forExport === 'true' && req.user?.role === 'admin'
+        ? await workerForExport('name email phone company status')
+        : { path: 'workerId', select: 'name email phone company photo status' })
       .lean();
     res.status(200).json(logs);
   } catch (error: any) {

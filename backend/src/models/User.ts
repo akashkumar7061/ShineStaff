@@ -14,6 +14,9 @@ export interface IUser extends Document {
   dailySalary: number;
   monthlySalary: number;
   status: 'active' | 'inactive';
+  /** When the worker left the company. The account stays, so old bookings,
+   *  attendance and salary records keep the name. Always 'inactive' too. */
+  leftAt?: Date | null;
   weeklyHoliday?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday' | 'None';
   currentLocation?: {
     lat: number;
@@ -56,6 +59,7 @@ const UserSchema = new Schema<IUser>({
   dailySalary: { type: Number, default: 0 },
   monthlySalary: { type: Number, default: 0 },
   status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+  leftAt: { type: Date, default: null },
   weeklyHoliday: { 
     type: String, 
     enum: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'None'], 

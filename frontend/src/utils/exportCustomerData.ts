@@ -497,8 +497,9 @@ export const exportJobScheduleToExcel = (
   const workerJobsMap = new Map<string, { workerName: string; jobs: any[] }>();
 
   // Register all workers from worker list first (ensuring clean order)
+  // Someone who left only gets a sheet when they have bookings in this export.
   if (workers && Array.isArray(workers) && workers.length > 0) {
-    workers.forEach((w) => {
+    workers.filter((w) => !w.leftAt).forEach((w) => {
       const wName = (w.name || w.fullName || 'Worker').trim();
       const wId = String(w._id || w.id || wName);
       if (!workerJobsMap.has(wId)) {
@@ -532,8 +533,8 @@ export const exportJobScheduleToExcel = (
       return;
     }
 
-    // Match by Name
-    if (matchedWorkerName) {
+    // Match by name only when there is no id: two people can share a name.
+    if (matchedWorkerName && !matchedWorkerId) {
       let found = false;
       for (const [, entry] of workerJobsMap.entries()) {
         if (entry.workerName.toLowerCase() === matchedWorkerName.toLowerCase()) {
@@ -560,7 +561,7 @@ export const exportJobScheduleToExcel = (
       const customKey = `id_${matchedWorkerId}`;
       if (!workerJobsMap.has(customKey)) {
         workerJobsMap.set(customKey, {
-          workerName: matchedWorkerId,
+          workerName: matchedWorkerName || matchedWorkerId,
           jobs: []
         });
       }
@@ -756,18 +757,17 @@ export const exportWorkerDailyRegisterToExcel = (
     }
   });
 
-  if (workerList.length === 0) {
-    jobs.forEach((j) => {
-      if (j.workerId) {
-        const id = typeof j.workerId === 'object' ? String(j.workerId._id || j.workerId.id || '') : String(j.workerId);
-        const name = typeof j.workerId === 'object' ? (j.workerId.name || 'Worker') : id;
-        if (id && !seenIds.has(id)) {
-          seenIds.add(id);
-          workerList.push({ _id: id, id, name });
-        }
-      }
-    });
-  }
+  // Also everyone who worked, travelled or checked in on these dates, even if
+  // they are inactive or have left since: their sales belong in the register.
+  [...jobs, ...travelLogs, ...attendanceLogs].forEach((r) => {
+    if (!r.workerId) return;
+    const id = typeof r.workerId === 'object' ? String(r.workerId._id || r.workerId.id || '') : String(r.workerId);
+    const name = typeof r.workerId === 'object' ? (r.workerId.name || 'Worker') : id;
+    if (id && !seenIds.has(id)) {
+      seenIds.add(id);
+      workerList.push({ _id: id, id, name });
+    }
+  });
 
   const helperFormatDate = (isoDate: string): string => {
     try {
@@ -806,21 +806,21 @@ export const exportWorkerDailyRegisterToExcel = (
       if (!j.workerId) return false;
       const jWorkerId = typeof j.workerId === 'object' ? String(j.workerId._id || j.workerId.id || '') : String(j.workerId);
       const jWorkerName = typeof j.workerId === 'object' ? (j.workerId.name || '') : '';
-      return (wId && jWorkerId === wId) || (wName && jWorkerName.toLowerCase() === wName.toLowerCase());
+      return wId && jWorkerId ? jWorkerId === wId : !!wName && jWorkerName.toLowerCase() === wName.toLowerCase();
     });
 
     const workerTravels = travelLogs.filter((t) => {
       if (!t.workerId) return false;
       const tWorkerId = typeof t.workerId === 'object' ? String(t.workerId._id || t.workerId.id || '') : String(t.workerId);
       const tWorkerName = typeof t.workerId === 'object' ? (t.workerId.name || '') : '';
-      return (wId && tWorkerId === wId) || (wName && tWorkerName.toLowerCase() === wName.toLowerCase());
+      return wId && tWorkerId ? tWorkerId === wId : !!wName && tWorkerName.toLowerCase() === wName.toLowerCase();
     });
 
     const workerAttendance = attendanceLogs.filter((a) => {
       if (!a.workerId) return false;
       const aWorkerId = typeof a.workerId === 'object' ? String(a.workerId._id || a.workerId.id || '') : String(a.workerId);
       const aWorkerName = typeof a.workerId === 'object' ? (a.workerId.name || '') : '';
-      return (wId && aWorkerId === wId) || (wName && aWorkerName.toLowerCase() === wName.toLowerCase());
+      return wId && aWorkerId ? aWorkerId === wId : !!wName && aWorkerName.toLowerCase() === wName.toLowerCase();
     });
 
     const workerLeaves = leaveRecords.filter((l) => {
@@ -1106,7 +1106,7 @@ export const exportCancelledBookingsToExcel = (
 
   // Register all active workers
   if (workers && Array.isArray(workers)) {
-    workers.forEach((w) => {
+    workers.filter((w) => !w.leftAt).forEach((w) => {
       const wName = (w.name || w.fullName || 'Worker').trim();
       const wId = String(w._id || w.id || wName);
       if (!workerJobsMap.has(wId)) {
@@ -1125,7 +1125,8 @@ export const exportCancelledBookingsToExcel = (
       if (typeof job.workerId === 'object') {
         const id = String(job.workerId._id || job.workerId.id || '');
         const name = job.workerId.name || job.workerId.fullName || null;
-        if (id && workerJobsMap.has(id)) {
+        if (id) {
+          if (!workerJobsMap.has(id)) workerJobsMap.set(id, { workerName: name || id, jobs: [] });
           matchedKey = id;
         } else if (name) {
           matchedName = name;

@@ -28,7 +28,8 @@ export const staffPhoneToSave = async (
 ): Promise<{ phone: string } | { error: string; status: number }> => {
   const phone = normalizePhone(raw);
   if (!phone) return { error: 'Enter a valid 10-digit mobile number', status: 400 };
-  const other = await User.findOne({ phone: { $in: phoneVariants(phone) }, ...(selfId ? { _id: { $ne: selfId } } : {}) }).select('_id');
+  const other = await User.findOne({ phone: { $in: phoneVariants(phone) }, ...(selfId ? { _id: { $ne: selfId } } : {}) }).select('name leftAt');
+  if (other?.leftAt) return { error: `This mobile number belongs to ${other.name}, who left. In Worker Management, open "Left company" and bring them back, or change the number there.`, status: 409 };
   if (other) return { error: 'This mobile number is already used by another account', status: 409 };
   return { phone };
 };

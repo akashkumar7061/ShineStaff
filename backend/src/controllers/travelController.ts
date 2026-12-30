@@ -7,6 +7,7 @@ import { AuthRequest } from '../middleware/auth';
 import { getIO } from '../index';
 import { logAudit } from '../utils/auditLog';
 import { calculateLegDistance, parseCoordsFromText, resolveLocationInput, isValidIndiaCoord } from '../services/googleMapsService';
+import { workerForExport } from '../utils/workerNames';
 
 export const submitTravelLog = async (req: AuthRequest, res: Response) => {
   const { date, type, jobId, kms } = req.body;
@@ -76,7 +77,7 @@ export const submitTravelLog = async (req: AuthRequest, res: Response) => {
 
 export const getTravelLogs = async (req: AuthRequest, res: Response) => {
   try {
-    const { workerId, date, status, startDate, endDate } = req.query;
+    const { workerId, date, status, startDate, endDate, forExport } = req.query;
     const filter: any = {};
 
     if (workerId) {
@@ -92,7 +93,9 @@ export const getTravelLogs = async (req: AuthRequest, res: Response) => {
     }
 
     const logs = await TravelLog.find(filter)
-      .populate('workerId', 'name email phone company')
+      .populate(forExport === 'true' && req.user?.role === 'admin'
+        ? await workerForExport('name email phone company')
+        : { path: 'workerId', select: 'name email phone company' })
       .populate('jobId', 'title clientName clientPhone address')
       .sort({ date: -1 });
 

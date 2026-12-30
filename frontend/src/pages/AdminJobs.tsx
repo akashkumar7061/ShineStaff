@@ -718,7 +718,8 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
           params: {
             company: companyFilter,
             startDate: sDate,
-            endDate: eDate
+            endDate: eDate,
+            forExport: true
           }
         }),
         workers.length > 0 ? Promise.resolve({ data: workers }) : api.get(`/workers?company=${companyFilter}`)
@@ -785,20 +786,23 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
           params: {
             company: companyFilter,
             startDate: sDate,
-            endDate: eDate
+            endDate: eDate,
+            forExport: true
           }
         }),
         workers.length > 0 ? Promise.resolve({ data: workers }) : api.get(`/workers?company=${companyFilter}`),
         api.get('/travel/all', {
           params: {
             startDate: sDate,
-            endDate: eDate
+            endDate: eDate,
+            forExport: true
           }
         }).catch(() => ({ data: [] })),
         api.get('/attendance/today', {
           params: {
             startDate: sDate,
-            endDate: eDate
+            endDate: eDate,
+            forExport: true
           }
         }).catch(() => ({ data: [] })),
         api.get('/leaves').catch(() => ({ data: [] }))
@@ -873,7 +877,8 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
             company: companyFilter,
             status: 'cancelled,postponed,rejected',
             startDate: sDate,
-            endDate: eDate
+            endDate: eDate,
+            forExport: true
           }
         }),
         workers.length > 0 ? Promise.resolve({ data: workers }) : api.get(`/workers?company=${companyFilter}`)

@@ -29,8 +29,10 @@ const cleanSkills = (v: unknown): string[] | undefined => {
 
 export const getWorkers = async (req: Request, res: Response) => {
   try {
-    const { company, status } = req.query;
+    const { company, status, includeLeft } = req.query;
     const filter: any = { role: 'worker' };
+    // Workers who left are only listed when asked for (Worker Management).
+    if (includeLeft !== 'true') filter.leftAt = null;
 
     if (company && company !== 'All') {
       filter.company = { $in: [company, 'Both'] };
@@ -280,6 +282,7 @@ export const addWorker = async (req: Request, res: Response) => {
       worker.monthlySalary = finalMonthly;
       worker.company = company || worker.company;
       worker.status = status || worker.status;
+      if (worker.status === 'active') worker.leftAt = null; // came back
 
       await worker.save();
       // A new password ends the worker's sessions on every phone.
@@ -318,6 +321,13 @@ export const addWorker = async (req: Request, res: Response) => {
   }
 };
 
+/** Bookings that still have to be done. */
+const OPEN_JOB_STATUSES = ['pending', 'accepted', 'rescheduled', 'on_the_way', 'started'];
+
+/**
+ * The worker left the company: no login and no new bookings, but the account
+ * stays, so old bookings, attendance and salary records keep the name.
+ */
 export const deleteWorker = async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   try {
@@ -326,15 +336,26 @@ export const deleteWorker = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: 'Worker not found' });
     }
 
-    await User.findByIdAndDelete(id);
-    // Delete attendance and jobs too or keep them for history? Mongoose allows cascade if needed,
-    // let's just delete the worker profile.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const open = await Job.find({ workerId: id, date: { $gte: today }, status: { $in: OPEN_JOB_STATUSES } })
+      .select('date')
+      .sort({ date: 1 })
+      .lean();
+    if (open.length > 0) {
+      const dates = [...new Set(open.map((j) => String(j.date)))].slice(0, 5).join(', ');
+      return res.status(409).json({
+        message: `${worker.name} still has ${open.length} upcoming booking${open.length === 1 ? '' : 's'} (${dates}). Give them to another worker first.`
+      });
+    }
+
+    await User.updateOne({ _id: id }, { $set: { status: 'inactive', leftAt: worker.leftAt || new Date(), pushSubscriptions: [] } });
+    await RefreshToken.deleteMany({ userId: id });
 
     logAudit(req, {
-      action: 'deleted',
+      action: 'updated',
       entityType: 'Worker',
       entityId: id,
-      summary: `Deleted worker profile for ${worker.name}`
+      summary: `Marked ${worker.name} as left the company`
     });
 
     try {
@@ -347,7 +368,7 @@ export const deleteWorker = async (req: AuthRequest, res: Response) => {
       console.error('Failed to emit worker delete socket notification:', socketErr);
     }
 
-    res.status(200).json({ message: 'Worker deleted successfully' });
+    res.status(200).json({ message: 'Worker marked as left' });
   } catch (error: any) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }

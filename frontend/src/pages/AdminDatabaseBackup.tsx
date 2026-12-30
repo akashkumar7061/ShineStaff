@@ -110,7 +110,7 @@ const AdminDatabaseBackup: React.FC = () => {
     csv += 'Worker ID,Name,Email,Phone,Role,Company,Status,Joining Date,Daily Salary,Monthly Salary,Address,Aadhaar Number\r\n';
     workers.forEach((w) => {
       const joinDate = w.joiningDate ? new Date(w.joiningDate).toISOString().split('T')[0] : '';
-      csv += `${escapeCSV(w._id)},${escapeCSV(w.name)},${escapeCSV(w.email)},${escapeCSV(w.phone)},${escapeCSV(w.role)},${escapeCSV(w.company)},${escapeCSV(w.status)},${escapeCSV(joinDate)},${w.dailySalary || 0},${w.monthlySalary || 0},${escapeCSV(w.address)},${escapeCSV(w.aadhaarNumber)}\r\n`;
+      csv += `${escapeCSV(w._id)},${escapeCSV(w.name)},${escapeCSV(w.email)},${escapeCSV(w.phone)},${escapeCSV(w.role)},${escapeCSV(w.company)},${escapeCSV(w.leftAt ? 'left' : w.status)},${escapeCSV(joinDate)},${w.dailySalary || 0},${w.monthlySalary || 0},${escapeCSV(w.address)},${escapeCSV(w.aadhaarNumber)}\r\n`;
     });
     return csv;
   };
@@ -295,7 +295,7 @@ const AdminDatabaseBackup: React.FC = () => {
   const sectionsList = [
     { id: 'customers', name: 'Customers & Bookings', desc: 'Customer names, phone numbers, addresses, GPS links, dates, and complete completion/cancellation ledger.', icon: Users, color: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20', isSpecial: true },
     { id: 'expenses', name: 'Custom Expenses', desc: 'Consumables, rents, material purchases, marketing, and office bills.', icon: DollarSign, color: 'bg-teal-500/10 text-teal-500 border-teal-500/20' },
-    { id: 'workers', name: 'Workers Directory', desc: 'Active staff details, aadhaar data, joining logs, salary formulas.', icon: Users, color: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20' },
+    { id: 'workers', name: 'Workers Directory', desc: 'Staff details (also people who left), aadhaar data, joining logs, salary formulas.', icon: Users, color: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20' },
     { id: 'attendance', name: 'Attendance Sheets', desc: 'Staff clock-in times, coordinates, device signatures, late reasons.', icon: CheckCircle2, color: 'bg-emerald-600/10 text-emerald-600 border-emerald-600/20' },
     { id: 'leaves', name: 'Leaves Registry', desc: 'Leave requests history, reasons, dates, and approvals.', icon: Calendar, color: 'bg-teal-500/10 text-teal-500 border-teal-500/20' },
     { id: 'salary', name: 'Payroll & Salaries', desc: 'Salary payouts and advances logs, statuses, payout modes.', icon: Clock, color: 'bg-amber-500/10 text-amber-500 border-amber-500/20' },

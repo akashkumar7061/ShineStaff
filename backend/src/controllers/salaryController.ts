@@ -444,7 +444,11 @@ export const getBulkSalaryDashboard = async (req: AuthRequest, res: Response) =>
 
   try {
     // 1. Fetch workers filtered by company
-    const workerFilter: any = { role: 'worker' };
+    // Someone who left stays in the months they worked, not in later ones.
+    const workerFilter: any = {
+      role: 'worker',
+      $or: [{ leftAt: null }, { leftAt: { $gte: new Date(`${targetMonth}-01T00:00:00+05:30`) } }]
+    };
     if (company && company !== 'All') {
       workerFilter.company = company;
     }

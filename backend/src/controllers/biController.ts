@@ -11,6 +11,7 @@ import Commission from '../models/Commission';
 import ServiceReminder from '../models/ServiceReminder';
 import WhatsAppCampaign from '../models/WhatsAppCampaign';
 import { AuthRequest } from '../middleware/auth';
+import { workerForExport } from '../utils/workerNames';
 
 export const getBIDashboardData = async (req: AuthRequest, res: Response) => {
   try {
@@ -48,7 +49,7 @@ export const getBIDashboardData = async (req: AuthRequest, res: Response) => {
         .select('workerId amount month status')
         .populate('workerId', 'name')
         .lean(),
-      User.find({ role: 'worker' })
+      User.find({ role: 'worker', $or: [{ leftAt: null }, { leftAt: { $gte: new Date(`${startStr}T00:00:00+05:30`) } }] })
         .select('name photo company status monthlySalary dailySalary')
         .lean(),
       Attendance.find({ date: { $gte: startStr, $lte: endStr } })
@@ -352,6 +353,7 @@ export const exportAllData = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Forbidden. Admin access required.' });
     }
 
+    const worker = await workerForExport('name email phone company role status');
     const [
       jobs,
       expenses,
@@ -365,15 +367,15 @@ export const exportAllData = async (req: AuthRequest, res: Response) => {
       serviceReminders,
       whatsAppCampaigns
     ] = await Promise.all([
-      Job.find().populate('workerId', 'name email phone company role status').lean(),
+      Job.find().populate(worker).lean(),
       Expense.find().lean(),
       User.find().select('-password').lean(),
-      Attendance.find().populate('workerId', 'name email phone').lean(),
-      Leave.find().populate('workerId', 'name email phone').lean(),
-      SalaryRequest.find().populate('workerId', 'name email phone').lean(),
-      TravelLog.find().populate('workerId', 'name email phone').lean(),
+      Attendance.find().populate(worker).lean(),
+      Leave.find().populate(worker).lean(),
+      SalaryRequest.find().populate(worker).lean(),
+      TravelLog.find().populate(worker).lean(),
       AuditLog.find().populate('adminId', 'name email role').lean(),
-      Commission.find().populate('workerId', 'name email').lean(),
+      Commission.find().populate(worker).lean(),
       ServiceReminder.find().lean(),
       WhatsAppCampaign.find().lean()
     ]);
