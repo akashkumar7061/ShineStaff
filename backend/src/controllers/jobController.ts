@@ -18,6 +18,7 @@ import { completionEffects, teamCancel } from '../app/services/admin';
 import { AdminError } from '../app/errors';
 import { resolveLocationInput, isValidIndiaCoord } from '../services/googleMapsService';
 import { workerForExport } from '../utils/workerNames';
+import { withArea } from '../utils/areaName';
 
 /** Payment method of a completed app job, from ShineStaff's payment mode. */
 const appPaymentMethod = (mode?: string): 'cash' | 'upi' | null =>
@@ -242,7 +243,8 @@ export const getJobs = async (req: AuthRequest, res: Response) => {
 
     const jobs = await query.lean();
 
-    res.status(200).json(jobs);
+    // The office also sees which area each booking is in.
+    res.status(200).json(req.user.role === 'admin' ? withArea(jobs) : jobs);
   } catch (error: any) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }

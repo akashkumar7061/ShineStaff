@@ -17,7 +17,7 @@ import {
   MapPin
 } from 'lucide-react';
 import api from '../utils/api';
-import { exportCustomersToExcel, exportCustomersToCSV, exportJobScheduleToExcel, type CustomerExportItem } from '../utils/exportCustomerData';
+import { exportCustomersToExcel, exportCustomersToCSV, exportJobScheduleToExcel, nearMetroText, type CustomerExportItem } from '../utils/exportCustomerData';
 
 const getTodayString = () => new Date().toISOString().split('T')[0];
 const getPastDateString = (daysAgo: number) => {
@@ -83,7 +83,7 @@ const AdminDatabaseBackup: React.FC = () => {
   // Individual Table Exporters
   const exportJobs = (jobs: any[]) => {
     let csv = '\uFEFF';
-    csv += 'Job ID,Customer Name,Phone Number,Alternate Phone,Email,Address,Landmark,City,Pincode,GPS Latitude,GPS Longitude,Google Maps Link,Service Clean,Company,Price (INR),Job Date,Time Slot,Status,Cancellation Reason,Work Started At,Work Completed At,Payment Status,Payment Mode,Assigned Staff,Staff Phone,Rating,Customer Notes\r\n';
+    csv += 'Job ID,Customer Name,Phone Number,Alternate Phone,Email,Address,Area,Near Metro,Landmark,City,Pincode,GPS Latitude,GPS Longitude,Google Maps Link,Service Clean,Company,Price (INR),Job Date,Time Slot,Status,Cancellation Reason,Work Started At,Work Completed At,Payment Status,Payment Mode,Assigned Staff,Staff Phone,Rating,Customer Notes\r\n';
     jobs.forEach((j) => {
       const lat = j.location?.lat ? String(j.location.lat) : '';
       const lng = j.location?.lng ? String(j.location.lng) : '';
@@ -91,7 +91,7 @@ const AdminDatabaseBackup: React.FC = () => {
       const started = j.startedAt ? new Date(j.startedAt).toLocaleString('en-IN') : '';
       const completed = j.completedAt ? new Date(j.completedAt).toLocaleString('en-IN') : '';
 
-      csv += `${escapeCSV(j._id)},${escapeCSV(j.clientName)},${escapeCSV(j.clientPhone)},${escapeCSV(j.alternatePhone)},${escapeCSV(j.clientEmail)},${escapeCSV(j.address)},${escapeCSV(j.landmark)},${escapeCSV(j.city)},${escapeCSV(j.pincode)},${escapeCSV(lat)},${escapeCSV(lng)},${escapeCSV(mapsUrl)},${escapeCSV(j.title)},${escapeCSV(j.company)},${j.price || 0},${escapeCSV(j.date)},${escapeCSV(j.timeSlot)},${escapeCSV(j.status)},${escapeCSV(j.cancelReason)},${escapeCSV(started)},${escapeCSV(completed)},${escapeCSV(j.paymentStatus)},${escapeCSV(j.paymentMode)},${escapeCSV(j.workerId?.name)},${escapeCSV(j.workerId?.phone)},${escapeCSV(j.rating || '')},${escapeCSV(j.notes || j.specialInstructions)}\r\n`;
+      csv += `${escapeCSV(j._id)},${escapeCSV(j.clientName)},${escapeCSV(j.clientPhone)},${escapeCSV(j.alternatePhone)},${escapeCSV(j.clientEmail)},${escapeCSV(j.address)},${escapeCSV(j.area)},${escapeCSV(nearMetroText(j))},${escapeCSV(j.landmark)},${escapeCSV(j.city)},${escapeCSV(j.pincode)},${escapeCSV(lat)},${escapeCSV(lng)},${escapeCSV(mapsUrl)},${escapeCSV(j.title)},${escapeCSV(j.company)},${j.price || 0},${escapeCSV(j.date)},${escapeCSV(j.timeSlot)},${escapeCSV(j.status)},${escapeCSV(j.cancelReason)},${escapeCSV(started)},${escapeCSV(completed)},${escapeCSV(j.paymentStatus)},${escapeCSV(j.paymentMode)},${escapeCSV(j.workerId?.name)},${escapeCSV(j.workerId?.phone)},${escapeCSV(j.rating || '')},${escapeCSV(j.notes || j.specialInstructions)}\r\n`;
     });
     return csv;
   };

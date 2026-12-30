@@ -29,6 +29,10 @@ export interface CustomerExportItem {
   completedAt?: string | Date;
   paymentStatus?: string;
   paymentMode?: string;
+  /** Added by the server from the address and GPS point. */
+  area?: string;
+  nearMetro?: string;
+  metroKm?: number | null;
   workerId?: {
     _id?: string;
     id?: string;
@@ -99,6 +103,45 @@ export const getGoogleMapsUrl = (lat?: number, lng?: number, address?: string): 
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
   }
   return '';
+};
+
+/** "Dwarka Mor (0.5 km)", or '' when no station is close. */
+export const nearMetroText = (j: { nearMetro?: string; metroKm?: number | null }): string =>
+  j.nearMetro ? `${j.nearMetro} (${j.metroKm} km)` : '';
+
+/** Customers, bookings and earnings per metro station (or area, where no station is close). */
+export const prepareAreaSummaryRows = (items: any[]) => {
+  const groups = new Map<string, { areas: Map<string, number>; customers: Set<string>; bookings: number; completed: number; earned: number }>();
+  items.forEach((j) => {
+    const place = j.nearMetro ? `${j.nearMetro} metro` : j.area || 'Not known';
+    const g = groups.get(place) || { areas: new Map(), customers: new Set(), bookings: 0, completed: 0, earned: 0 };
+    groups.set(place, g);
+    if (j.area) g.areas.set(j.area, (g.areas.get(j.area) || 0) + 1);
+    g.customers.add(normalizePhone(j.clientPhone) || (j.clientName || '').trim().toLowerCase());
+    g.bookings += 1;
+    if (j.status === 'completed') {
+      g.completed += 1;
+      g.earned += j.price || 0;
+    }
+  });
+  return Array.from(groups.entries())
+    .sort(([a, x], [b, y]) => Number(a === 'Not known') - Number(b === 'Not known') || y.bookings - x.bookings || y.earned - x.earned)
+    .map(([place, g]) => ({
+      'Near': place,
+      'Customers': g.customers.size,
+      'Bookings': g.bookings,
+      'Completed': g.completed,
+      'Earned from completed (₹)': g.earned,
+      'Areas': Array.from(g.areas.entries()).sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name} (${n})`).join(', ')
+    }));
+};
+
+const appendAreaSummary = (workbook: XLSX.WorkBook, items: any[], usedNames?: Set<string>) => {
+  if (!items.some((j) => j.area || j.nearMetro)) return;
+  const sheet = XLSX.utils.json_to_sheet(prepareAreaSummaryRows(items));
+  sheet['!cols'] = [{ wch: 34 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 26 }, { wch: 90 }];
+  XLSX.utils.sheet_add_aoa(sheet, [[], ['Area names: © OpenStreetMap contributors']], { origin: -1 });
+  XLSX.utils.book_append_sheet(workbook, sheet, usedNames ? sanitizeSheetName('Area Summary', usedNames) : 'Area Summary');
 };
 
 export const normalizePhone = (phone?: string): string => {
@@ -294,6 +337,8 @@ export const prepareUniqueCustomerRows = (items: CustomerExportItem[]) => {
     const totalSpent = jobList.reduce((acc, j) => acc + (j.price || 0), 0);
 
     const jobWithAddress = jobList.find((j) => j.address && j.address.trim().length > 0) || latestJob;
+    // The latest booking whose area is known.
+    const jobWithArea = jobList.find((j) => j.area || j.nearMetro) || latestJob;
     const jobWithGPS = jobList.find((j) => j.location?.lat && j.location?.lng) || latestJob;
 
     const lat = jobWithGPS.location?.lat;
@@ -339,6 +384,8 @@ export const prepareUniqueCustomerRows = (items: CustomerExportItem[]) => {
       'Latest Job Status': formatStatus(latestJob.status),
       'Cancellation Reason': cancelReasons || (cancelledJobs.length > 0 ? 'Cancelled' : 'N/A'),
       'Complete Address': jobWithAddress.address || '',
+      'Area': jobWithArea.area || '',
+      'Near Metro': nearMetroText(jobWithArea),
       'Landmark': jobWithAddress.landmark || latestJob.landmark || '',
       'City': jobWithAddress.city || latestJob.city || '',
       'Pincode': jobWithAddress.pincode || latestJob.pincode || '',
@@ -377,6 +424,8 @@ export const prepareRawCustomerRows = (items: CustomerExportItem[]) => {
       'Customer Name': item.clientName || 'N/A',
       'Phone Number': item.clientPhone || '',
       'Complete Address': item.address || '',
+      'Area': item.area || '',
+      'Near Metro': nearMetroText(item),
       'Landmark': item.landmark || '',
       'City': item.city || '',
       'Pincode': item.pincode || '',
@@ -430,6 +479,8 @@ export const exportCustomersToExcel = (
     { wch: 18 }, // Latest Job Status
     { wch: 28 }, // Cancellation Reason
     { wch: 40 }, // Complete Address
+    { wch: 26 }, // Area
+    { wch: 28 }, // Near Metro
     { wch: 20 }, // Landmark
     { wch: 14 }, // City
     { wch: 10 }, // Pincode
@@ -447,6 +498,7 @@ export const exportCustomersToExcel = (
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, uniqueOnly ? 'Unique Customers' : 'All Bookings');
+  appendAreaSummary(workbook, items);
 
   const todayStr = new Date().toISOString().split('T')[0];
   const finalFilename = `${filenamePrefix}_${todayStr}.xlsx`;
@@ -616,6 +668,8 @@ export const exportJobScheduleToExcel = (
         'Mobile': mobile,
         'Service': service,
         'Location': location,
+        'Area': job.area || '',
+        'Near Metro': nearMetroText(job),
         'Assigned Time': assignedTime,
         'Scheduled end': scheduledEnd,
         'Start Time': startTime,
@@ -636,6 +690,8 @@ export const exportJobScheduleToExcel = (
     { wch: 16 }, // Mobile
     { wch: 45 }, // Service
     { wch: 48 }, // Location
+    { wch: 26 }, // Area
+    { wch: 28 }, // Near Metro
     { wch: 16 }, // Assigned Time
     { wch: 16 }, // Scheduled end
     { wch: 14 }, // Start Time
@@ -655,6 +711,8 @@ export const exportJobScheduleToExcel = (
       'Mobile': '',
       'Service': '',
       'Location': '',
+      'Area': '',
+      'Near Metro': '',
       'Assigned Time': '',
       'Scheduled end': '',
       'Start Time': '',
@@ -669,6 +727,9 @@ export const exportJobScheduleToExcel = (
 
   let sheetAddedCount = 0;
 
+  // First sheet: where the customers are
+  appendAreaSummary(workbook, jobs, existingSheetNames);
+
   // Append sheets for each worker
   workerJobsMap.forEach((entry) => {
     const rows = entry.jobs.length > 0 ? generateRows(entry.jobs) : [];
@@ -676,7 +737,7 @@ export const exportJobScheduleToExcel = (
     if (rows.length === 0) {
       XLSX.utils.sheet_add_json(worksheet, [], {
         header: [
-          'Date', 'Job No.', 'Customer Name', 'Mobile', 'Service', 'Location',
+          'Date', 'Job No.', 'Customer Name', 'Mobile', 'Service', 'Location', 'Area', 'Near Metro',
           'Assigned Time', 'Scheduled end', 'Start Time', 'End Time', 'Status',
           'Rating', 'Customer Feedback', 'Payment', 'Remarks'
         ]
@@ -1026,6 +1087,8 @@ export const exportCancelledBookingsToExcel = (
         'Payment Status': paymentStatus,
         'Payment Mode': paymentMode,
         'Complete Address': location,
+        'Area': job.area || '',
+        'Near Metro': nearMetroText(job),
         'Landmark': landmark,
         'City': city,
         'Pincode': pincode,
@@ -1056,6 +1119,8 @@ export const exportCancelledBookingsToExcel = (
     { wch: 16 }, // Payment Status
     { wch: 16 }, // Payment Mode
     { wch: 45 }, // Complete Address
+    { wch: 26 }, // Area
+    { wch: 28 }, // Near Metro
     { wch: 20 }, // Landmark
     { wch: 16 }, // City
     { wch: 12 }, // Pincode
@@ -1084,6 +1149,8 @@ export const exportCancelledBookingsToExcel = (
     'Payment Status': '',
     'Payment Mode': '',
     'Complete Address': '',
+    'Area': '',
+    'Near Metro': '',
     'Landmark': '',
     'City': '',
     'Pincode': '',

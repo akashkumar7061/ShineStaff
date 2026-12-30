@@ -2049,6 +2049,13 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.address || '')}`;
   };
 
+  /** "Nishat Park · near Dwarka Mor metro (0.5 km)", from the server's area names. */
+  const renderArea = (j: any) => {
+    const text = [j.area, j.nearMetro && `near ${j.nearMetro} metro (${j.metroKm} km)`].filter(Boolean).join(' · ');
+    if (!text) return null;
+    return <span className="block font-bold text-[10px] text-emerald-700 dark:text-emerald-400 whitespace-normal">📌 {text}</span>;
+  };
+
   const getGridMapLinkLabel = (j: any): string => {
     if (j.location?.lat) {
       return getDMSString(j.location.lat, j.location.lng);
@@ -2225,6 +2232,7 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
 
                       <div className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">
                         <span className="font-bold text-slate-850 dark:text-white">{job.title}</span>
+                        {renderArea(job)}
                         {job.address && (
                           <span className="block text-[10px] text-slate-400 truncate mt-0.5" title={job.address}>
                             📍 {job.address}
@@ -2752,6 +2760,7 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
                                     <span>📍</span>
                                     <span className="truncate">{j.address || 'No Address'}</span>
                                   </div>
+                                  {renderArea(j)}
                                   <div className="mt-0.5 text-[9px] font-bold">
                                     <a
                                       href={getGridMapLinkUrl(j)}
@@ -2868,6 +2877,7 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
                                 <span>📍</span>
                                 <span className="truncate">{j.address || 'No Address'}</span>
                               </div>
+                              {renderArea(j)}
                               <div className="mt-0.5 text-[9px] font-bold">
                                 <a
                                   href={getGridMapLinkUrl(j)}
@@ -3758,6 +3768,7 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
                         <a href={`tel:${j.clientPhone}`} className="text-blue-600 hover:underline text-[11px] font-bold block">
                           📞 {j.clientPhone}
                         </a>
+                        {renderArea(j)}
                         <span className="text-slate-400 text-[10px] truncate max-w-[220px] block">{j.address || 'No Address'}</span>
                       </td>
                       <td className="p-3">
@@ -3884,6 +3895,7 @@ const AdminJobs: React.FC<AdminJobsProps> = ({ companyFilter }) => {
                         <a href={`tel:${j.clientPhone}`} className="text-blue-600 hover:underline text-[11px] font-bold block">
                           📞 {j.clientPhone}
                         </a>
+                        {renderArea(j)}
                         <span className="text-slate-400 text-[10px] truncate max-w-[200px] block">{j.address || 'N/A'}</span>
                       </td>
                       <td className="p-3">
