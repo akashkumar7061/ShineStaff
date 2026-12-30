@@ -17,6 +17,7 @@ import { appState, logNote } from '../app/services/common';
 import { completionEffects, teamCancel } from '../app/services/admin';
 import { AdminError } from '../app/errors';
 import { resolveLocationInput, isValidIndiaCoord } from '../services/googleMapsService';
+import { workerForExport } from '../utils/workerNames';
 
 /** Payment method of a completed app job, from ShineStaff's payment mode. */
 const appPaymentMethod = (mode?: string): 'cash' | 'upi' | null =>
@@ -169,7 +170,7 @@ export const getJobs = async (req: AuthRequest, res: Response) => {
   }
 
   try {
-    const { status, company, workerId, date, startDate, endDate, search, limit } = req.query;
+    const { status, company, workerId, date, startDate, endDate, search, limit, forExport } = req.query;
     const filter: any = {};
 
     // Worker only gets their own active jobs (excluding cancelled and rejected)
@@ -226,7 +227,10 @@ export const getJobs = async (req: AuthRequest, res: Response) => {
 
     let query = Job.find(filter)
       .select('-attachments')
-      .populate('workerId', 'name email phone photo status currentLocation')
+      // Exports keep the names of workers who left (admin only).
+      .populate(forExport === 'true' && req.user.role === 'admin'
+        ? await workerForExport('name email phone status')
+        : { path: 'workerId', select: 'name email phone photo status currentLocation' })
       .sort({ date: -1, createdAt: -1 });
 
     if (limit) {

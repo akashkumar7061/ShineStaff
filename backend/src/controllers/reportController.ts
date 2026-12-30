@@ -3,6 +3,7 @@ import Attendance from '../models/Attendance';
 import User from '../models/User';
 import Job from '../models/Job';
 import SalaryRequest from '../models/SalaryRequest';
+import { workerForExport } from '../utils/workerNames';
 
 export const exportAttendanceCSV = async (req: Request, res: Response) => {
   try {
@@ -12,7 +13,7 @@ export const exportAttendanceCSV = async (req: Request, res: Response) => {
       filter.date = { $gte: startDate, $lte: endDate };
     }
 
-    const records = await Attendance.find(filter).populate('workerId', 'name email company');
+    const records = await Attendance.find(filter).populate(await workerForExport('name email company'));
 
     let csv = '\ufeffDate,Worker Name,Email,Company,Check-In Time,Status,Edited By Admin,GPS Lat,GPS Lng,Device\n';
 
@@ -42,7 +43,7 @@ export const exportWorkerCSV = async (req: Request, res: Response) => {
 
     workers.forEach((w) => {
       const address = w.address ? w.address.replace(/"/g, '""') : '';
-      csv += `"${w.name}","${w.email}","${w.phone}","${w.company}","${w.status}","${w.joiningDate.toISOString().split('T')[0]}","${address}","${w.aadhaarNumber || ''}",${w.dailySalary},${w.monthlySalary}\n`;
+      csv += `"${w.name}","${w.email}","${w.phone}","${w.company}","${w.leftAt ? 'left' : w.status}","${w.joiningDate.toISOString().split('T')[0]}","${address}","${w.aadhaarNumber || ''}",${w.dailySalary},${w.monthlySalary}\n`;
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -110,7 +111,7 @@ export const exportSalaryCSV = async (req: Request, res: Response) => {
 
 export const exportPhotoCSV = async (req: Request, res: Response) => {
   try {
-    const jobs = await Job.find({ status: 'completed' }).populate('workerId', 'name');
+    const jobs = await Job.find({ status: 'completed' }).populate(await workerForExport('name'));
 
     let csv = '\ufeffJob Title,Company,Worker Name,Client,Before Photo URL,Before GPS,Before Time,After Photo URL,After GPS,After Time\n';
 
@@ -146,7 +147,7 @@ export const exportCustomerCSV = async (req: Request, res: Response) => {
       filter.company = company;
     }
 
-    const jobs = await Job.find(filter).populate('workerId', 'name phone email').sort({ date: -1, _id: -1 });
+    const jobs = await Job.find(filter).populate(await workerForExport('name phone email')).sort({ date: -1, _id: -1 });
 
     let csv = '\ufeffJob ID,Customer Name,Phone Number,Alternate Phone,Email,Address,Landmark,City,Pincode,GPS Latitude,GPS Longitude,Google Maps Link,Service Title,Company,Price (INR),Job Date,Time Slot,Job Status,Cancellation Reason,Work Started At,Work Completed At,Payment Status,Payment Mode,Assigned Staff,Staff Phone,Rating,Customer Notes\n';
 
