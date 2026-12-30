@@ -12,6 +12,7 @@ import ServiceReminder from '../models/ServiceReminder';
 import WhatsAppCampaign from '../models/WhatsAppCampaign';
 import { AuthRequest } from '../middleware/auth';
 import { workerForExport } from '../utils/workerNames';
+import { withArea } from '../utils/areaName';
 
 export const getBIDashboardData = async (req: AuthRequest, res: Response) => {
   try {
@@ -383,7 +384,7 @@ export const exportAllData = async (req: AuthRequest, res: Response) => {
     const dataDump = {
       exportedAt: new Date().toISOString(),
       exportedBy: req.user.id,
-      jobs,
+      jobs: withArea(jobs),
       expenses,
       workers,
       attendance,

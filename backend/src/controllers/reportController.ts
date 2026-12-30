@@ -4,6 +4,7 @@ import User from '../models/User';
 import Job from '../models/Job';
 import SalaryRequest from '../models/SalaryRequest';
 import { workerForExport } from '../utils/workerNames';
+import { areaOf, metroText } from '../utils/areaName';
 
 export const exportAttendanceCSV = async (req: Request, res: Response) => {
   try {
@@ -149,7 +150,7 @@ export const exportCustomerCSV = async (req: Request, res: Response) => {
 
     const jobs = await Job.find(filter).populate(await workerForExport('name phone email')).sort({ date: -1, _id: -1 });
 
-    let csv = '\ufeffJob ID,Customer Name,Phone Number,Alternate Phone,Email,Address,Landmark,City,Pincode,GPS Latitude,GPS Longitude,Google Maps Link,Service Title,Company,Price (INR),Job Date,Time Slot,Job Status,Cancellation Reason,Work Started At,Work Completed At,Payment Status,Payment Mode,Assigned Staff,Staff Phone,Rating,Customer Notes\n';
+    let csv = '\ufeffJob ID,Customer Name,Phone Number,Alternate Phone,Email,Address,Area,Near Metro,Landmark,City,Pincode,GPS Latitude,GPS Longitude,Google Maps Link,Service Title,Company,Price (INR),Job Date,Time Slot,Job Status,Cancellation Reason,Work Started At,Work Completed At,Payment Status,Payment Mode,Assigned Staff,Staff Phone,Rating,Customer Notes\n';
 
     const escapeCSV = (val: any) => {
       if (val === null || val === undefined) return '""';
@@ -161,13 +162,14 @@ export const exportCustomerCSV = async (req: Request, res: Response) => {
       const worker = (j.workerId as any) || {};
       const workerName = worker.name || 'Unassigned';
       const workerPhone = worker.phone || '';
+      const area = areaOf(j);
       const lat = j.location?.lat ? String(j.location.lat) : '';
       const lng = j.location?.lng ? String(j.location.lng) : '';
       const mapsUrl = lat && lng ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : (j.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.address)}` : '');
       const started = j.startedAt ? new Date(j.startedAt).toLocaleString('en-IN') : '';
       const completed = j.completedAt ? new Date(j.completedAt).toLocaleString('en-IN') : '';
 
-      csv += `${escapeCSV(j._id)},${escapeCSV(j.clientName)},${escapeCSV(j.clientPhone)},${escapeCSV(j.alternatePhone || '')},${escapeCSV(j.clientEmail || '')},${escapeCSV(j.address)},${escapeCSV(j.landmark || '')},${escapeCSV(j.city || '')},${escapeCSV(j.pincode || '')},${escapeCSV(lat)},${escapeCSV(lng)},${escapeCSV(mapsUrl)},${escapeCSV(j.title)},${escapeCSV(j.company)},${j.price || 0},${escapeCSV(j.date)},${escapeCSV(j.timeSlot)},${escapeCSV(j.status)},${escapeCSV(j.cancelReason || '')},${escapeCSV(started)},${escapeCSV(completed)},${escapeCSV(j.paymentStatus || 'pending')},${escapeCSV(j.paymentMode || 'not_selected')},${escapeCSV(workerName)},${escapeCSV(workerPhone)},${escapeCSV(j.rating || '')},${escapeCSV(j.notes || j.specialInstructions || '')}\n`;
+      csv += `${escapeCSV(j._id)},${escapeCSV(j.clientName)},${escapeCSV(j.clientPhone)},${escapeCSV(j.alternatePhone || '')},${escapeCSV(j.clientEmail || '')},${escapeCSV(j.address)},${escapeCSV(area.area)},${escapeCSV(metroText(area))},${escapeCSV(j.landmark || '')},${escapeCSV(j.city || '')},${escapeCSV(j.pincode || '')},${escapeCSV(lat)},${escapeCSV(lng)},${escapeCSV(mapsUrl)},${escapeCSV(j.title)},${escapeCSV(j.company)},${j.price || 0},${escapeCSV(j.date)},${escapeCSV(j.timeSlot)},${escapeCSV(j.status)},${escapeCSV(j.cancelReason || '')},${escapeCSV(started)},${escapeCSV(completed)},${escapeCSV(j.paymentStatus || 'pending')},${escapeCSV(j.paymentMode || 'not_selected')},${escapeCSV(workerName)},${escapeCSV(workerPhone)},${escapeCSV(j.rating || '')},${escapeCSV(j.notes || j.specialInstructions || '')}\n`;
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
